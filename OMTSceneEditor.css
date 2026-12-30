@@ -1,0 +1,18 @@
+#placeDialog, #combineDialog { width: min(760px, 94vw); }
+#placeWarning { color: rgb(255, 200, 100); }
+#placeWarning:empty { display: none; }
+#placeDialog .tools { margin-bottom: 10px; align-items: center; }
+#placeDialog .tools select { flex: 1; width: auto; margin: 0; }
+#placeDialog [hidden], #combineFile[hidden], #combine[hidden] { display: none; }
+#placeScenes { width: 100%; }
+#placeHint { font-size: 14px; color: rgb(180, 180, 180); }
+.ways { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 10px 0; }
+#placeIn, #placeOut { display: grid; gap: 6px; align-content: start; max-height: 24vh; overflow: auto; margin-top: 6px; }
+#placeIn p { margin: 0; }
+#placeIn button, #placeOut button { text-align: left; }
+#combineList { max-height: 56vh; overflow: auto; margin-bottom: 12px; }
+.recipe { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr); gap: 8px; align-items: center; margin: 4px 0; }
+.recipe.name { grid-template-columns: auto minmax(0, 1fr); }
+.recipe input { margin: 0; }
+#fields > .warning { margin-left: 0; }
+

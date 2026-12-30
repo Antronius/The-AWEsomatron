@@ -1,0 +1,699 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Graphic Editor</title>
+  <link rel="stylesheet" href="Styles.css">
+  <link rel="stylesheet" href="SceneEditor.css">
+  <style>
+    #files { flex: 1; min-height: 300px; }
+    #tabs, #tools { display: flex; flex-wrap: wrap; gap: 4px; }
+    #tabs button[aria-selected="true"] { border-color: white; background-color: rgb(90, 90, 90); }
+    #view { height: 70vh; overflow: auto; padding: 10px; border: 1px solid rgb(50, 50, 50); border-radius: 10px; background-color: rgb(40, 40, 40); }
+    #picture { max-width: 100%; background: repeating-conic-gradient(rgb(70, 70, 70) 0 25%, rgb(50, 50, 50) 0 50%) 0 0 / 16px 16px; }
+  </style>
+  <link rel="stylesheet" href="SidebarLists.css">
+</head>
+<body>
+  <h1>Graphic Editor</h1>
+  <a href="Editor.html">Back to the AWEsomatron</a>
+  <main>
+    <aside>
+      <div id="imports" style="display: contents"></div>
+      <button type="button" id="refresh">Refresh</button>
+      <div class="sidebarFilter"><input type="search" id="fileFilter" placeholder="Search graphics" aria-label="Search graphics"><button type="button" data-clear-sidebar="fileFilter" aria-label="Clear search">Clear</button></div>
+      <select id="files" size="20"></select>
+    </aside>
+    <section>
+      <strong id="filename"></strong>
+      <div id="tools" class="tools">
+        <button type="button" id="replace">Replace image</button>
+        <button type="button" id="add">Add file to OMT</button>
+        <button type="button" id="save">Save</button>
+        <button type="button" id="saveAs">Save as</button>
+        <button type="button" id="export">Export</button>
+        <button type="button" id="exportEntry">Export tab</button>
+        <button type="button" id="exportAll">Export all tabs</button>
+      </div>
+      <div class="tools">
+        <button type="button" id="renameTab">Rename tab</button>
+        <button type="button" id="removeTab">Remove tab</button>
+      </div>
+      <div id="tabs" role="tablist"></div>
+      <div id="view"><p id="info"></p><canvas id="picture" width="0" height="0"></canvas></div>
+    </section>
+  </main>
+  <p id="status"></p>
+  <input type="file" id="picker" hidden>
+
+  <script src="GameFolder.js"></script>
+  <script src="MediaEditorTools.js"></script>
+  <script>
+const $ = id => document.getElementById(id);
+const TYPES = /\.(png|jpg|tga|bmp|sbg|sba|raa|rag|omt)$/i;
+const BASE = '.bmp,.tga,.png,.webp';
+const WIDE = BASE + ',.jpg,.jpeg';
+const TARGA = ['tga', 'raa', 'sba'];
+const JPEG = ['jpg', 'rag', 'sbg'];
+let folder = null, files = [], file = null, dirty = false, selected = -1, tab = 0, drawing = 0;
+
+const extensionOf = name => name.split('.').pop().toLowerCase();
+const status = message => { $('status').textContent = message; };
+const family = ext => TARGA.includes(ext) ? 'tga' : JPEG.includes(ext) || ext === 'jpeg' ? 'jpg' : ext;
+const canLeave = () => !dirty || confirm('Discard your unsaved changes?');
+const text = bytes => Array.from(bytes, b => String.fromCharCode(b)).join('');
+const viewOf = b => new DataView(b.buffer, b.byteOffset, b.byteLength);
+const be = (value, size) => Array.from({ length: size }, (_, i) => (value >>> 8 * (size - 1 - i)) & 255);
+const codes = string => Array.from(string, c => c.charCodeAt(0) & 255);
+
+function decodeTGA(b) {
+  const v = viewOf(b), type = b[2], bits = b[16], desc = b[17];
+  const w = v.getUint16(12, true), h = v.getUint16(14, true);
+  const mapStart = 18 + b[0], mapBytes = b[1] ? v.getUint16(5, true) * Math.ceil(b[7] / 8) : 0;
+  if (![1, 2, 3, 9, 10, 11].includes(type) || !w || !h) throw new Error('Unsupported TGA file.');
+  const size = Math.ceil(bits / 8);
+  const color = (at, depth) => {
+    if (depth === 8) return [b[at], b[at], b[at], 255];
+    if (depth < 24) {
+      const p = v.getUint16(at, true);
+      return [p >> 10, p >> 5, p, 255].map((c, i) => i < 3 ? ((c & 31) << 3) | ((c & 31) >> 2) : c);
+    }
+    return [b[at + 2], b[at + 1], b[at], depth === 32 ? b[at + 3] : 255];
+  };
+  const pixel = at => (type & 7) !== 1 ? color(at, bits) :
+    color(mapStart + ((size === 2 ? v.getUint16(at, true) : b[at]) - v.getUint16(3, true)) * Math.ceil(b[7] / 8), b[7]);
+  const image = new ImageData(w, h);
+  let at = mapStart + mapBytes, run = 0, raw = 0, value;
+  for (let i = 0; i < w * h; i++) {
+    if (type > 8 && !run && !raw) {
+      const head = b[at++];
+      if (head & 128) { run = (head & 127) + 1; value = pixel(at); at += size; }
+      else raw = head + 1;
+    }
+    let p;
+    if (run) { p = value; run--; }
+    else { p = pixel(at); at += size; if (raw) raw--; }
+    const x = i % w, y = Math.floor(i / w);
+    image.data.set(p, 4 * ((desc & 32 ? y : h - 1 - y) * w + (desc & 16 ? w - 1 - x : x)));
+  }
+  if (bits === 32 && image.data.every((c, i) => i % 4 !== 3 || !c)) {
+    for (let i = 3; i < image.data.length; i += 4) image.data[i] = 255;
+  }
+  return image;
+}
+
+async function decodeImage(bytes, ext) {
+  if (family(ext) === 'tga') return decodeTGA(bytes);
+  const bitmap = await createImageBitmap(new Blob([bytes]), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+  const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+  const context = canvas.getContext('2d');
+  context.drawImage(bitmap, 0, 0);
+  return context.getImageData(0, 0, bitmap.width, bitmap.height);
+}
+
+async function encodeImage(image, ext, alpha32) {
+  const { width: w, height: h, data } = image;
+  const kind = family(ext);
+  if (kind === 'png' || kind === 'jpg') {
+    const canvas = new OffscreenCanvas(w, h);
+    canvas.getContext('2d').putImageData(image, 0, 0);
+    const blob = await canvas.convertToBlob({ type: kind === 'png' ? 'image/png' : 'image/jpeg', quality: 0.95 });
+    return new Uint8Array(await blob.arrayBuffer());
+  }
+  const tga = kind === 'tga';
+  const size = tga && (alpha32 || data.some((c, i) => i % 4 === 3 && c < 255)) ? 4 : 3;
+  const stride = tga ? w * size : Math.ceil(w * 3 / 4) * 4;
+  const start = tga ? 18 : 54;
+  const out = new Uint8Array(start + stride * h);
+  const v = viewOf(out);
+  if (tga) {
+    out[2] = 2;
+    v.setUint16(12, w, true);
+    v.setUint16(14, h, true);
+    out[16] = size * 8;
+    out[17] = size === 4 ? 8 : 0;
+  } else {
+    out.set([66, 77]);
+    [[2, out.length], [10, 54], [14, 40], [18, w], [22, h], [34, stride * h]].forEach(([at, n]) => v.setUint32(at, n, true));
+    v.setUint16(26, 1, true);
+    v.setUint16(28, 24, true);
+  }
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = 4 * ((h - 1 - y) * w + x);
+      out.set([data[i + 2], data[i + 1], data[i], data[i + 3]].slice(0, size), start + y * stride + x * size);
+    }
+  }
+  return out;
+}
+
+function canvasHeader(b) {
+  const v = viewOf(b);
+  if (!['OmCv', 'OmMC'].includes(text(b.subarray(0, 4))) || text(b.subarray(8, 12)) !== 'OmGW') throw new Error('Unsupported canvas.');
+  const head = { w: v.getUint16(12), h: v.getUint16(14), depth: v.getUint16(16), mode: b[18], nbytes: v.getUint16(20), key: null, palette: null };
+  let at = 24;
+  if (v.getInt16(22)) {
+    if (b[19]) { head.key = v.getUint32(at); at += 4; }
+    else at += 6;
+  }
+  const paletted = v.getInt16(at);
+  at += 2;
+  if (paletted) {
+    const opa = text(b.subarray(at, at + 4)) === 'OPa2';
+    at += 4;
+    if (opa && b[at] === 0) at++;
+    const count = v.getUint32(at);
+    at += 4;
+    head.palette = Array.from({ length: count }, (_, i) => [b[at + i * 6], b[at + i * 6 + 2], b[at + i * 6 + 4]]);
+    at += count * 6 + (opa ? 4096 : 0);
+  }
+  head.start = at + 4;
+  return head;
+}
+
+function decodeCanvas(b) {
+  const head = canvasHeader(b), v = viewOf(b);
+  const { w, h, depth, nbytes, key, palette } = head;
+  const unit = [1, 2, 4][head.mode];
+  const image = new ImageData(w, h);
+  let at = head.start;
+  for (let y = 0; y < h; y++) {
+    const end = at + 2 + v.getUint16(at);
+    const row = new Uint8Array(nbytes);
+    let p = at + 2, o = 0;
+    while (p < end && o < nbytes) {
+      const control = b[p] << 24 >> 24;
+      p += unit;
+      if (control === -128 && unit === 1) continue;
+      for (let i = 0; i <= Math.abs(control) && o < nbytes; i++) {
+        const from = control >= 0 ? p + i * unit : p;
+        row.set(b.subarray(from, from + unit), o);
+        o += unit;
+      }
+      p += control >= 0 ? (control + 1) * unit : unit;
+    }
+    at = end;
+    const r = viewOf(row);
+    for (let x = 0; x < w; x++) {
+      let value, rgb;
+      if (depth === 16) {
+        value = r.getUint16(x * 2);
+        rgb = [10, 5, 0].map(s => (((value >> s) & 31) << 3) | (((value >> s) & 31) >> 2));
+      } else if (depth === 32) {
+        value = r.getUint32(x * 4);
+        rgb = [(value >> 16) & 255, (value >> 8) & 255, value & 255];
+      } else {
+        value = depth === 8 ? row[x] : (row[x >> 1] >> (x % 2 ? 0 : 4)) & 15;
+        const gray = depth === 8 ? value : value * 17;
+        rgb = palette?.[value] ?? [gray, gray, gray];
+      }
+      image.data.set([...rgb, value === key ? 0 : 255], 4 * (y * w + x));
+    }
+  }
+  return image;
+}
+
+function encodeCanvas(image, old, attr) {
+  const { width: w, height: h, data } = image;
+  const head = old ? canvasHeader(old) : null;
+  const depth = head?.depth === 32 ? 32 : 16;
+  const size = depth / 8;
+  if (w * size > 65000) throw new Error('This image is too wide for an OMT canvas.');
+  let key = head && head.depth === depth ? head.key : null;
+  if (key === null && data.some((c, i) => i % 4 === 3 && c < 128)) key = depth === 16 ? 0x781f : 0xff00ff;
+  const out = [...codes('OmCv'), ...(old ? old.subarray(4, 8) : attr), ...codes('OmGW'), ...be(w, 2), ...be(h, 2), ...be(depth, 2),
+    depth === 16 ? 1 : 2, 1, ...be(w * size, 2), ...(key === null ? [0, 0] : [0, 1, ...be(key, 4)]), 0, 0];
+  const rows = [];
+  for (let y = 0; y < h; y++) {
+    const units = Array.from({ length: w }, (_, x) => {
+      const i = 4 * (y * w + x), r = data[i], g = data[i + 1], b = data[i + 2];
+      if (key !== null && data[i + 3] < 128) return key;
+      return depth === 16 ? ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3) : ((r << 16) | (g << 8) | b) >>> 0;
+    });
+    const row = [];
+    const control = c => { for (let i = 0; i < size; i++) row.push((c >> 8 * i) & 255); };
+    let x = 0;
+    while (x < w) {
+      let n = 1;
+      while (n < 128 && x + n < w && units[x + n] === units[x]) n++;
+      if (n > 2) {
+        control(1 - n);
+        row.push(...be(units[x], size));
+      } else {
+        n = 1;
+        while (n < 128 && x + n < w && !(units[x + n] === units[x + n + 1] && units[x + n] === units[x + n + 2])) n++;
+        control(n - 1);
+        for (let i = 0; i < n; i++) row.push(...be(units[x + i], size));
+      }
+      x += n;
+    }
+    rows.push(row.length >> 8, row.length & 255);
+    for (const byte of row) rows.push(byte);
+  }
+  const header = out.concat(be(rows.length, 4));
+  const result = new Uint8Array(header.length + rows.length);
+  result.set(header);
+  result.set(rows, header.length);
+  return result;
+}
+
+function parseOMT(b) {
+  const v = viewOf(b);
+  if (text(b.subarray(0, 4)) !== '0MF2') throw new Error('This is not an OMT file.');
+  let at = v.getUint32(4);
+  const next = () => { at += 4; return v.getUint32(at - 4); };
+  const groups = Array.from({ length: next() }, () => {
+    const type = text(b.subarray(at, at += 4));
+    const entries = Array.from({ length: next() }, () => {
+      const id = next(), offset = next(), length = next(), n = b[at++];
+      const name = text(b.subarray(at, at += n));
+      return { id, offset, name, data: b.slice(offset, offset + length) };
+    });
+    return { type, entries };
+  });
+  return { groups, tail: b.slice(at) };
+}
+
+function buildOMT({ groups, tail }) {
+  const kept = groups.filter(g => g.type === '0HDR' || g.entries.length);
+  const stored = kept.filter(g => g.type !== '0HDR').flatMap(g => g.entries).sort((a, b) => a.offset - b.offset);
+  let offset = 8;
+  const places = new Map(stored.map(e => {
+    const place = offset;
+    offset += e.data.length;
+    return [e, place];
+  }));
+  const length = 8 + kept.reduce((sum, g) => sum + 8 + g.entries.reduce((s, e) => s + 13 + e.name.length, 0), 0);
+  const directory = be(kept.length, 4);
+  for (const g of kept) {
+    directory.push(...codes(g.type), ...be(g.entries.length, 4));
+    for (const e of g.entries) {
+      const self = g.type === '0HDR';
+      directory.push(...be(e.id, 4), ...be(self ? offset : places.get(e), 4), ...be(self ? length : e.data.length, 4), e.name.length, ...codes(e.name));
+    }
+  }
+  directory.push(0, 0, 0, 0);
+  const out = new Uint8Array(offset + directory.length);
+  out.set([...codes('0MF2'), ...be(offset, 4)]);
+  stored.forEach(e => out.set(e.data, places.get(e)));
+  out.set(directory, offset);
+  return out;
+}
+
+function register(omt, type, ids, id) {
+  let group = omt.groups.find(g => g.type === 'mCTy');
+  if (!group) omt.groups.unshift(group = { type: 'mCTy', entries: [] });
+  if (!group.entries.length) group.entries.push({ id: 0xfffff752, name: '', offset: Number.MAX_SAFE_INTEGER, data: Uint8Array.from([0, 5, 0, 0, 0, 0]) });
+  const entry = group.entries[0];
+  const data = Array.from(entry.data);
+  let at = text(entry.data).indexOf(type);
+  if (at < 0) {
+    if (ids.length) return false;
+    at = data.length;
+    data.splice(2, 4, ...be(viewOf(entry.data).getUint32(2) + 1, 4));
+    data.push(...codes(type), 0, 1, 0, 0, 0, 0, 0, 0);
+  }
+  const v = viewOf(Uint8Array.from(data));
+  const count = v.getUint32(at + 8);
+  const end = at + 12 + count * 9;
+  if (count !== ids.length || end > data.length) return false;
+  for (let p = at + 12; p < end; p += 9) {
+    if (!ids.includes(v.getUint32(p))) return false;
+  }
+  const flags = count ? data.slice(end - 5, end) : [0, 0, 1, 0, 0];
+  data.splice(end, 0, ...be(id, 4), ...flags);
+  data.splice(at + 8, 4, ...be(count + 1, 4));
+  entry.data = Uint8Array.from(data);
+  return true;
+}
+
+const entries = () => file.omt.groups.filter(g => !['0HDR', 'mCTy'].includes(g.type)).flatMap(g => g.entries.map(entry => ({ type: g.type, entry })));
+const output = () => file.omt ? buildOMT(file.omt) : file.bytes;
+
+async function render() {
+  const token = ++drawing, omt = file?.omt, list = omt ? entries() : [];
+  tab = Math.min(tab, Math.max(0, list.length - 1));
+  const current = list[tab];
+  $('filename').textContent = file ? file.name + (dirty ? ' (unsaved)' : '') : '';
+  $('replace').disabled = !file || (omt && !current);
+  $('save').disabled = $('export').disabled = !file;
+  $('saveAs').disabled = !file;
+  $('renameTab').disabled = $('removeTab').disabled = !current;
+  $('add').hidden = $('exportEntry').hidden = !omt;
+  $('exportAll').hidden = !omt;
+  $('exportAll').disabled = !list.length;
+  $('exportEntry').disabled = !current;
+  $('export').textContent = !file ? 'Export' : omt ? 'Export OMT' : ['raa', 'sba'].includes(file.ext) ? 'Export as TGA' : ['rag', 'sbg'].includes(file.ext) ? 'Export as JPG' : 'Export';
+  $('tabs').replaceChildren(...list.map(({ type, entry }, i) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.role = 'tab';
+    button.ariaSelected = i === tab;
+    button.textContent = entry.name || `${type} ${entry.id | 0}`;
+    button.onclick = () => { tab = i; render(); };
+    return button;
+  }));
+  const picture = $('picture');
+  picture.width = picture.height = 0;
+  $('info').textContent = !file ? 'Choose a file from the list or import one.' : omt && !current ? 'This OMT is empty. Add a file to it.' : '';
+  if (!file || (omt && !current)) return;
+  try {
+    if (omt && current.type !== 'Canv') {
+      $('info').textContent = `${current.type} data, ${current.entry.data.length} bytes. It has no picture, but you can export or replace it as raw data.`;
+      $('replace').textContent = 'Replace data';
+      return;
+    }
+    $('replace').textContent = 'Replace image';
+    const image = omt ? decodeCanvas(current.entry.data) : await decodeImage(file.bytes, file.ext);
+    if (token !== drawing) return;
+    picture.width = image.width;
+    picture.height = image.height;
+    picture.getContext('2d').putImageData(image, 0, 0);
+    $('info').textContent = `${image.width} × ${image.height}`;
+  } catch (error) {
+    if (token === drawing) $('info').textContent = `Can't show this file: ${error.message}`;
+  }
+}
+
+function pickFile(accept, action) {
+  const picker = $('picker');
+  picker.value = '';
+  picker.accept = accept;
+  picker.onchange = async () => {
+    const source = picker.files[0];
+    if (!source) return;
+    try {
+      const ext = extensionOf(source.name);
+      if (accept && !accept.split(',').includes('.' + ext)) throw new Error(`.${ext} files aren't allowed here.`);
+      await action(new Uint8Array(await source.arrayBuffer()), ext, source.name.replace(/\.[^.]+$/, ''));
+    } catch (error) {
+      status(error.message);
+    }
+  };
+  picker.click();
+}
+
+async function convert(bytes, from, to, alpha32) {
+  const image = await decodeImage(bytes, from);
+  return family(from) === family(to) ? bytes : encodeImage(image, to, alpha32);
+}
+
+async function askPath(ext, name) {
+  const base = selected < 0 ? '' : files[selected].path.replace(/[^/]*$/, '');
+  return MediaEditorTools.choosePath(folder, `${base}${name}.${ext}`, ext);
+}
+
+function startNew(path, content) {
+  selected = -1;
+  tab = 0;
+  $('files').selectedIndex = -1;
+  file = { path, name: path.split('/').pop(), ext: extensionOf(path), handle: null, ...content };
+  dirty = true;
+  render();
+  status('New file. Use Save to add it to your mod folder.');
+}
+
+function changed() {
+  dirty = true;
+  status('Unsaved changes');
+  render();
+}
+
+function replaceImage() {
+  const current = file, item = file.omt ? entries()[tab] : null;
+  const raw = item && item.type !== 'Canv';
+  const accept = raw ? '' : item || JPEG.includes(file.ext) ? WIDE : BASE;
+  pickFile(accept, async (bytes, ext) => {
+    if (raw) item.entry.data = bytes;
+    else if (item) item.entry.data = encodeCanvas(await decodeImage(bytes, ext), item.entry.data);
+    else current.bytes = await convert(bytes, ext, current.ext, family(current.ext) === 'tga' && current.bytes[16] === 32);
+    if (file === current) changed();
+  });
+}
+
+function addEntry() {
+  const current = file;
+  pickFile(WIDE, async (bytes, ext, base) => {
+    const name = prompt('Name inside the OMT:', base)?.trim().slice(0, 255);
+    if (!name) return;
+    const image = await decodeImage(bytes, ext);
+    let group = current.omt.groups.find(g => g.type === 'Canv');
+    const sample = group?.entries.find(e => text(e.data.subarray(0, 2)) === 'Om');
+    const data = encodeCanvas(image, null, sample ? sample.data.subarray(4, 8) : be(0x22d, 4));
+    if (!group) current.omt.groups.unshift(group = { type: 'Canv', entries: [] });
+    const ids = group.entries.map(e => e.id >>> 0);
+    const id = Math.max(-1, ...ids.map(n => n | 0)) + 1;
+    group.entries.push({ id, name, data, offset: Number.MAX_SAFE_INTEGER });
+    const registered = register(current.omt, 'Canv', ids, id);
+    if (file !== current) return;
+    tab = entries().findIndex(item => item.entry.data === data);
+    changed();
+    if (!registered) status("Image added, but this OMT's mCTy list has an unfamiliar layout, so it wasn't registered there.");
+  });
+}
+
+async function scan(dir, path = '', found = [], audio = false) {
+  audio ||= ['sounds', 'music'].includes(dir.name.toLowerCase());
+  for await (const entry of dir.values()) {
+    if (entry.kind === 'directory') await scan(entry, `${path}${entry.name}/`, found, audio);
+    else if (TYPES.test(entry.name) && !(audio && extensionOf(entry.name) === 'omt')) found.push({ path: path + entry.name, handle: entry });
+  }
+  return found;
+}
+
+async function listFiles() {
+  status('Scanning...');
+  files = (await scan(folder)).sort((a, b) => a.handle.name.localeCompare(b.handle.name) || a.path.localeCompare(b.path));
+  selected = files.findIndex(item => item.path === file?.path);
+  showFileOptions();
+  status(`${files.length} graphic files found`);
+}
+
+function showFileOptions() {
+  const query = $('fileFilter').value.toLowerCase();
+  $('files').replaceChildren(...files.flatMap((item, i) =>
+    item.handle.name.toLowerCase().includes(query) ? [new Option(item.handle.name, String(i))] : []));
+  $('files').value = String(selected);
+}
+
+async function openSelected() {
+  if ($('files').value === '') return;
+  const index = Number($('files').value);
+  if (!canLeave()) {
+    $('files').value = String(selected);
+    return;
+  }
+  try {
+    const { handle, path } = files[index];
+    const bytes = new Uint8Array(await (await handle.getFile()).arrayBuffer());
+    const ext = extensionOf(handle.name);
+    file = { path, name: handle.name, ext, handle, ...(ext === 'omt' ? { omt: parseOMT(bytes) } : { bytes }) };
+    selected = index;
+    status('Opened');
+  } catch (error) {
+    file = null;
+    selected = -1;
+    $('files').selectedIndex = -1;
+    status(error.message);
+  }
+  tab = 0;
+  dirty = false;
+  render();
+}
+
+function renameTab() {
+  try {
+    if (MediaEditorTools.renameEntry(entries()[tab].entry)) changed();
+  } catch (error) { status(error.message); }
+}
+
+function removeTab() {
+  const item = entries()[tab];
+  if (!item || !confirm('Remove this tab from the OMT?')) return;
+  try {
+    MediaEditorTools.removeEntry(file.omt, item.type, item.entry);
+    tab = Math.max(0, tab - 1);
+    changed();
+  } catch (error) { status(error.message); }
+}
+
+async function saveAs() {
+  if (!file || !folder) return;
+  const current = file;
+  try {
+    const saved = await MediaEditorTools.saveCopy(folder, current.path, current.ext, output());
+    if (!saved) return;
+    Object.assign(current, saved);
+    if (file === current) dirty = false;
+    await listFiles();
+    render();
+    status(`Saved ${saved.name}`);
+  } catch (error) { status(`Save failed: ${error.message}`); }
+}
+
+function lockSidebar(locked) {
+  document.querySelectorAll('aside button, aside select').forEach(control => { control.disabled = locked; });
+}
+
+async function saveFile() {
+  const current = file;
+  $('save').disabled = true;
+  lockSidebar(true);
+  status('Saving...');
+  try {
+    if (!folder) throw new Error('Choose a mod folder on the main page first.');
+    const bytes = output();
+    let { handle } = current;
+    if (!handle) {
+      const parts = current.path.split('/');
+      const name = parts.pop();
+      let dir = folder;
+      for (const part of parts) dir = await dir.getDirectoryHandle(part, { create: true });
+      const exists = await dir.getFileHandle(name).then(() => true, error => {
+        if (error.name === 'NotFoundError') return false;
+        throw error;
+      });
+      if (exists && !confirm(`Replace the existing ${current.path}?`)) return;
+      handle = await dir.getFileHandle(name, { create: true });
+    }
+    const writable = await handle.createWritable();
+    await writable.write(bytes);
+    await writable.close();
+    const isNew = !current.handle;
+    current.handle = handle;
+    if (file === current) dirty = false;
+    if (isNew) await listFiles();
+    status(`Saved ${current.path}`);
+  } catch (error) {
+    status(`Save failed: ${error.message}`);
+    alert(`Save failed: ${error.message}`);
+  } finally {
+    lockSidebar(false);
+    render();
+  }
+}
+
+function download(bytes, name) {
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  status(`Exported ${name}`);
+}
+
+function exportFile() {
+  const ext = { raa: 'tga', sba: 'tga', rag: 'jpg', sbg: 'jpg' }[file.ext];
+  try {
+    download(output(), ext ? file.name.replace(/[^.]+$/, ext) : file.name);
+    render();
+  } catch (error) {
+    status(error.message);
+  }
+}
+
+async function exportEntry() {
+  const { type, entry } = entries()[tab];
+  const name = entry.name || `${type}_${entry.id | 0}`;
+  try {
+    if (type === 'Canv') download(await encodeImage(decodeCanvas(entry.data), 'png'), `${name}.png`);
+    else download(entry.data, `${name}.${type}`);
+  } catch (error) {
+    status(error.message);
+  }
+}
+
+async function exportAllTabs() {
+  if (!file?.omt) return;
+  const current = file;
+  const list = entries();
+  $('exportAll').disabled = true;
+  try {
+    const files = [];
+    for (const { type, entry } of list) {
+      const name = entry.name || `${type}_${entry.id | 0}`;
+      if (type === 'Canv') files.push({ name: `${name}.png`, bytes: await encodeImage(decodeCanvas(entry.data), 'png') });
+      else files.push({ name: `${name}.${type}`, bytes: entry.data });
+    }
+    if (files.length) download(MediaEditorTools.zipFiles(files), current.name.replace(/\.[^.]+$/, '') + '.zip');
+  } catch (error) {
+    status(`Export failed: ${error.message}`);
+  } finally {
+    $('exportAll').disabled = !file?.omt || !entries().length;
+  }
+}
+
+async function reconnect() {
+  try {
+    if (await GameFolder.reconnect(folder)) {
+      await listFiles();
+      return;
+    }
+    status('Access was not allowed. Click anywhere to try again.');
+  } catch (error) {
+    status(error.message);
+  }
+  document.addEventListener('click', reconnect, { once: true });
+}
+
+async function init() {
+  render();
+  try {
+    const saved = await GameFolder.get();
+    folder = saved.handle;
+    if (!folder) status('Choose a mod folder on the main page first.');
+    else if (saved.granted) await listFiles();
+    else {
+      status(`Click anywhere to allow access to "${folder.name}".`);
+      document.addEventListener('click', reconnect, { once: true });
+    }
+  } catch (error) {
+    status(error.message);
+  }
+}
+
+['png', 'bmp', 'tga', 'sba', 'raa', 'jpg', 'sbg', 'rag', 'omt'].forEach(ext => {
+  const accept = ['bmp', 'jpg', 'sbg', 'rag'].includes(ext) ? WIDE : BASE;
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = ext === 'omt' ? 'New OMT' : `Import ${accept === WIDE ? 'BMP/TGA/PNG/WEBP/JPG' : 'BMP/TGA/PNG/WEBP'} as ${ext.toUpperCase()}`;
+  button.onclick = async () => {
+    if (!canLeave()) return;
+    if (ext === 'omt') {
+      const path = await askPath('omt', 'newfile');
+      const header = { type: '0HDR', entries: [{ id: 0x30484944, name: '', data: new Uint8Array(), offset: 0 }] };
+      if (path) startNew(path, { omt: { groups: [header], tail: new Uint8Array(4) } });
+      return;
+    }
+    pickFile(accept, async (bytes, from, base) => {
+      const path = await askPath(ext, base);
+      if (path) startNew(path, { bytes: await convert(bytes, from, ext) });
+    });
+  };
+  $('imports').append(button);
+});
+
+$('files').addEventListener('change', openSelected);
+$('fileFilter').addEventListener('input', showFileOptions);
+$('refresh').addEventListener('click', () => folder && listFiles().catch(error => status(error.message)));
+$('renameTab').addEventListener('click', renameTab);
+$('removeTab').addEventListener('click', removeTab);
+$('saveAs').addEventListener('click', saveAs);
+$('replace').addEventListener('click', replaceImage);
+$('add').addEventListener('click', addEntry);
+$('save').addEventListener('click', saveFile);
+$('export').addEventListener('click', exportFile);
+$('exportEntry').addEventListener('click', exportEntry);
+$('exportAll').addEventListener('click', exportAllTabs);
+window.addEventListener('beforeunload', event => {
+  if (dirty) event.preventDefault();
+});
+
+init();
+  </script>
+  <script src="SidebarLists.js"></script>
+</body>
+</html>

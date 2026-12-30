@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Scene Editor</title>
+  <link rel="stylesheet" href="Styles.css">
+  <link rel="stylesheet" href="SceneEditorsBase.css">
+  <link rel="stylesheet" href="SceneEditor.css">
+  <link rel="stylesheet" href="SceneEditorsShared.css">
+  <link rel="stylesheet" href="SidebarLists.css">
+</head>
+<body>
+  <h1>Scene Editor</h1>
+  <a href="Editor.html">Back to the AWEsomatron</a>
+  <main>
+    <aside>
+      <button type="button" id="duplicate">New scene from duplicate</button>
+      <button type="button" id="refresh" title="Look for new and changed files in the mod folder">Refresh</button>
+      <button type="button" id="reloadScene">Reload from disk</button>
+      <div class="sceneFilterBar sidebarFilter"><input type="search" id="fileFilter" placeholder="Search scenes" aria-label="Search scenes"><button type="button" id="fileFilterClear" aria-label="Clear scene search">Clear</button></div>
+      <small id="fileCount" aria-live="polite"></small>
+      <select id="files" size="20" autocomplete="off" aria-label="Scenes"></select>
+    </aside>
+    <section>
+      <strong id="filename"></strong>
+      <button type="button" id="restore" hidden></button>
+      <div class="tools">
+        <button type="button" id="save">Save</button>
+        <button type="button" id="saveCopy">Save a new copy</button>
+        <button type="button" id="overview">Scene overview</button>
+        <button type="button" id="undo" title="Ctrl+Z">Undo</button>
+        <button type="button" id="redo" title="Ctrl+Y">Redo</button>
+        <button type="button" id="export">Export</button>
+        <button type="button" id="find" title="Ctrl+F">Find</button>
+        <button type="button" id="checkScene">Check scene</button>
+        <button type="button" id="places">Locations</button>
+        <button type="button" id="combine">Combinations</button>
+        <button type="button" id="keys" title="?">Shortcuts</button>
+        <button type="button" id="swap">Focus on the 2D viewport</button>
+      </div>
+      <div id="tagNavigator" class="tools">
+        <label for="tagTypeFilter">Browse tags</label>
+        <select id="tagTypeFilter" aria-label="Browse tag type"></select>
+        <button type="button" id="tagPrevious" title="Alt+Left">Previous</button>
+        <span id="tagPosition" aria-live="polite"></span>
+        <button type="button" id="tagNext" title="Alt+Right">Next</button>
+      </div>
+      <div id="boxes">
+        <div class="panel" id="tagBox">
+          <div class="tools">
+            <input type="search" id="tagFilter" placeholder="Search tags" aria-label="Search tags">
+            <button type="button" id="tagFilterClear" aria-label="Clear tag search">Clear</button>
+            <select id="tags" aria-label="Scene tag"></select>
+            <button type="button" id="newTag">New tag</button>
+            <button type="button" id="copyOf" title="Ctrl+D">Duplicate tag</button>
+            <button type="button" id="copyTag" title="Ctrl+C">Copy tag</button>
+            <button type="button" id="pasteTag" title="Ctrl+V">Paste tag</button>
+            <button type="button" id="removeTag" title="Delete">Remove tag</button>
+            <button type="button" id="moveUp" title="Alt+Up">Move up</button>
+            <button type="button" id="moveDown" title="Alt+Down">Move down</button>
+          </div>
+          <small id="tagCount" aria-live="polite"></small>
+          <div id="fields"></div>
+        </div>
+        <div class="panel" id="viewBox">
+          <div class="tools">
+            <button type="button" id="loadImages">Load images</button>
+            <select id="viewMode" aria-label="View"></select>
+            <button type="button" id="viewCenter" title="F">Centre on the tag</button>
+            <button type="button" id="viewUse">Use as the game camera</button>
+            <button type="button" id="hideTag" title="H">Hide the tag</button>
+            <button type="button" id="showTags" hidden>Show hidden tags</button>
+            <span id="layers"></span>
+          </div>
+          <div class="previewControls" aria-label="Viewport preview settings">
+            <label><input type="checkbox" id="sceneLighting" checked> Scene lighting</label>
+            <label><input type="checkbox" id="sceneAnimationAuto"> Play 2D animations</label>
+            <label><input type="checkbox" id="sceneModelAnimationAuto"> Play 3D idle animations</label>
+          </div>
+          <canvas id="view" width="800" height="600" tabindex="0"></canvas>
+          <p id="cell"></p>
+          <p id="hint"></p>
+        </div>
+      </div>
+    </section>
+  </main>
+  <p id="status"></p>
+  <dialog id="overviewDialog">
+    <h1>Scene overview</h1>
+    <p id="overviewInfo"></p>
+    <h2>Tag types</h2>
+    <div id="overviewTypes"></div>
+    <h2>References</h2>
+    <input id="referenceFilter" type="search" placeholder="Filter referenced text" aria-label="Filter references">
+    <div id="referenceList"></div>
+    <p id="referenceCount"></p>
+    <button type="button" id="overviewClose">Close</button>
+  </dialog>
+  <dialog id="keysDialog">
+    <h1>Shortcuts</h1>
+    <dl id="keysList"></dl>
+    <button type="button" id="keysClose">Close</button>
+  </dialog>
+  <dialog id="tagDialog">
+    <h1>New tag</h1>
+    <div id="tagTypes"></div>
+    <button type="button" id="tagCancel">Cancel</button>
+  </dialog>
+  <dialog id="fileDialog">
+    <h1 id="fileTitle">Choose a file</h1>
+    <input type="search" id="fileSearch" placeholder="Search" aria-label="Search">
+    <select id="fileList" size="12" aria-label="Files"></select>
+    <canvas id="filePreview" width="320" height="160" aria-label="Image preview" hidden></canvas>
+    <div class="tools">
+      <button type="button" id="fileUse">Use this file</button>
+      <button type="button" id="fileCancel">Cancel</button>
+    </div>
+  </dialog>
+
+  <dialog id="checkDialog">
+    <h1>Check scene</h1>
+    <label class="check"><input type="checkbox" id="checkFiles"> Also list files that are not in the mod folder</label>
+    <p id="checkResult"></p>
+    <div id="checkList"></div>
+    <div class="tools">
+      <button type="button" id="checkEvery">Check every scene</button>
+      <button type="button" id="checkClose">Close</button>
+    </div>
+  </dialog>
+
+  <dialog id="findDialog">
+    <h1>Find</h1>
+    <input type="search" id="findText" placeholder="File name, tag, command or other text" aria-label="Text to find">
+    <label class="check"><input type="checkbox" id="findAll"> Search in every scene in the mod folder</label>
+    <div class="replace">
+      <input type="text" id="findNew" placeholder="Replace it with" aria-label="New text">
+      <button type="button" id="findReplace">Replace</button>
+    </div>
+    <button type="button" id="findPreview">Preview replacements</button>
+    <div id="replacePreview"></div>
+    <p id="findResult"></p>
+    <div id="findList"></div>
+    <button type="button" id="findClose">Close</button>
+  </dialog>
+
+  <dialog id="placeDialog">
+    <h1>Locations</h1>
+    <p>The game can only open scenes that are listed in the location it has loaded.</p>
+    <div class="tools">
+      <select id="placeList" aria-label="Location"></select>
+      <button type="button" id="placeNew">New location</button>
+    </div>
+    <select id="placeScenes" size="12" aria-label="Scenes in this location"></select>
+    <p id="placeWarning"></p>
+    <div class="tools">
+      <button type="button" id="placeAdd">Add this scene</button>
+      <button type="button" id="placeStart">Start here</button>
+      <button type="button" id="placeUp">Move up</button>
+      <button type="button" id="placeDown">Move down</button>
+      <button type="button" id="placeRemove">Remove</button>
+    </div>
+    <div class="tools">
+      <button type="button" id="placeSave">Save location</button>
+      <button type="button" id="placeClose">Close</button>
+    </div>
+  </dialog>
+
+  <dialog id="combineDialog">
+    <h1>Item combinations</h1>
+    <p id="combineInfo"></p>
+    <select id="combineFile" aria-label="EXE file"></select>
+    <datalist id="combineItems"></datalist>
+    <div id="combineList"></div>
+    <div class="tools">
+      <button type="button" id="combineSave">Save to the EXE</button>
+      <button type="button" id="combineExport">Export</button>
+      <button type="button" id="combineReset">Original combinations</button>
+      <button type="button" id="combineOpen">Choose another EXE</button>
+      <button type="button" id="combineClose">Close</button>
+    </div>
+    <input type="file" id="combineInput" accept=".exe" aria-label="EXE file" hidden>
+  </dialog>
+
+  <dialog id="stepDialog">
+    <h1 id="stepTitle"></h1>
+    <input type="search" id="stepSearch" placeholder="Search" aria-label="Search">
+    <select id="stepList" size="10" aria-label="Choices"></select>
+    <p id="stepAbout"></p>
+    <div id="stepArgs"></div>
+    <div id="stepLogic" class="tools">
+      <label class="check"><input type="checkbox" id="stepNot"> Only when this is not true</label>
+      <label class="check">Combine <select id="stepJoin"><option value="and">All must be true</option><option value="or">One is enough</option></select></label>
+    </div>
+    <p id="stepPreview"></p>
+    <div class="tools">
+      <button type="button" id="stepAdd">Add</button>
+      <button type="button" id="stepCancel">Cancel</button>
+    </div>
+  </dialog>
+
+  <script src="GameFolder.js"></script>
+  <script src="MediaEditorTools.js"></script>
+  <script src="SceneFormat.js"></script>
+  <script src="SceneImages.js"></script>
+  <script src="SceneView.js"></script>
+  <script src="SceneWorld.js"></script>
+  <script src="SceneScript.js"></script>
+  <script src="SceneCheck.js"></script>
+  <script src="SceneFields.js"></script>
+  <script src="SceneCombine.js"></script>
+  <script src="ScenePlaces.js"></script>
+  <script src="SceneHistory.js"></script>
+  <script src="SceneFind.js"></script>
+  <script src="SceneNavigator.js"></script>
+  <script src="ModelOodle.js"></script>
+  <script src="ModelGranny2.js"></script>
+  <script src="ModelTexture.js"></script>
+  <script src="ModelMath.js"></script>
+  <script src="ModelGranny1.js"></script>
+  <script src="ModelImage.js"></script>
+  <script src="ModelFiles.js"></script>
+  <script src="ModelScene.js"></script>
+  <script src="SceneMeshes.js"></script>
+  <script src="SceneAnimation.js"></script>
+  <script src="SceneEditorsUI.js"></script>
+  <script src="SceneEditor.js"></script>
+</body>
+</html>

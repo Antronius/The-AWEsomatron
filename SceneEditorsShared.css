@@ -1,0 +1,85 @@
+/* Match the file list used by the dialogue, graphic and audio editors. */
+.sceneFilterBar { display: flex; gap: 6px; align-items: center; }
+.sceneFilterBar #fileFilter { flex: 1; min-width: 0; width: auto; margin: 0; }
+#fileCount, #tagCount { color: rgb(180, 180, 180); font-size: 13px; }
+#tagCount { padding: 0 2px; }
+.previewControls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  align-items: center;
+  padding: 6px 8px;
+  border: 1px solid rgb(60, 60, 60);
+  border-radius: 6px;
+}
+.previewControls label { display: flex; align-items: center; gap: 5px; }
+.previewControls input { margin: 0; }
+main > aside #files {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 300px;
+  flex: 1;
+}
+
+#tagNavigator {
+  padding: 8px 10px;
+  background: rgb(40, 40, 40);
+  border: 1px solid rgb(50, 50, 50);
+  border-radius: 8px;
+}
+#tagNavigator label, #tagPosition { color: rgb(225, 225, 225); }
+#tagTypeFilter { min-width: 150px; }
+#tagPosition { min-width: 55px; text-align: center; }
+#overviewTypes, #referenceList { display: grid; gap: 5px; }
+#overviewTypes { grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); }
+#referenceList { max-height: 34vh; overflow: auto; }
+#referenceList button { text-align: left; overflow-wrap: anywhere; }
+#referenceList .tools > button:first-child { flex: 1; min-width: 0; }
+#overviewDialog p { text-align: left; }
+@media (max-width: 900px) {
+  #boxes, #boxes.viewFocus { grid-template-columns: minmax(0, 1fr); }
+  #tagBox { height: 55vh; }
+}
+
+#filePreview { display: block; max-width: 100%; margin: 0 auto 12px; background-color: black; }
+#filePreview[hidden] { display: none; }
+
+#cell:empty { display: none; }
+#viewMode { padding: 7px; }
+#restore { align-self: start; }
+#restore[hidden] { display: none; }
+.replace { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.replace input { margin: 0; }
+
+#stepArgs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+#stepLogic[hidden], #stepLogic [hidden] { display: none; }
+#status:not(:empty) { position: sticky; bottom: 0; z-index: 1; margin: 8px 0 0; padding: 8px; background-color: rgb(20, 20, 20); }
+#stepLogic input, #stepLogic select { width: auto; margin: 0; }
+#stepPreview { padding: 8px; border-radius: 6px; background-color: rgb(50, 50, 50); overflow-wrap: anywhere; }
+
+dialog::backdrop { background-color: rgba(0, 0, 0, 0.6); }
+dialog input, dialog select { width: 100%; margin-bottom: 8px; }
+
+#tagTypes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+#tagTypes button { text-align: left; }
+#tagTypes small { display: block; color: rgb(180, 180, 180); }
+
+@media (max-width: 1100px) {
+  #boxes, #boxes.viewFocus { grid-template-columns: minmax(0, 1fr); }
+  #boxes.viewFocus #viewBox { order: -1; }
+}
+
+
+#tagNavigator label, #tagPosition { color: rgb(225,225,225); }
+#overviewDialog h2 { font-size: 15px; }
+#replacePreview { max-height: 20vh; overflow: auto; margin: 6px 0; }
+#files option { padding: 3px; }
+.entry > .warning, .entry > .speech { margin-left: 0; }
+

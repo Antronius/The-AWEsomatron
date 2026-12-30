@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>The AWEsomatron</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<h1>The AWEsomatron</h1>
+<div class="john">
+  <div class="box" id="folderBtn">
+    <p>Choose a mod folder</p>
+  </div>
+  <div class="box">
+    <p>Documentation</p>
+  </div>
+  <div class="box" id="sceneBtn">
+    <p>Scene Editor</p>
+  </div>
+  <div class="box" id="dialogueBtn">
+    <p>Dialogue Editor</p>
+  </div>
+  <div class="box" id="graphicBtn">
+    <p>Graphic Editor</p>
+  </div>
+  <div class="box" id="audioBtn">
+    <p>Audio Editor</p>
+  </div>
+  <div class="box" id="scriptBtn">
+    <p>Script Editor</p>
+  </div>
+  <div class="box" id="OMTsceneBtn">
+    <p>Scene Editor (Pre September 2004)</p>
+  </div>
+  <div class="box" id="videoBtn">
+    <p>Video Editor</p>
+  </div>
+  <div class="box" id="modelBtn">
+    <p>Model Editor</p>
+  </div>
+  <div class="box">
+    <p>Font Editor</p>
+  </div>
+  <div class="box">
+    <p>Misc Editor</p>
+  </div>
+</div>
+
+<script src="GameFolder.js"></script>
+<script>
+const box = document.getElementById('folderBtn');
+const label = box.querySelector('p');
+let gameDir = null;
+let savedHandle = null;
+
+function showConnected() {
+  label.textContent = `Change the mod folder`;
+}
+
+async function init() {
+  const { handle, granted } = await GameFolder.get();
+  if (!handle) return;
+  savedHandle = handle;
+  if (granted) {
+    gameDir = handle;
+    showConnected();
+  } else {
+    label.textContent = `Reconnect to "${handle.name}"`;
+  }
+}
+
+box.addEventListener('click', async () => {
+  try {
+    if (savedHandle && !gameDir) {
+      if (await GameFolder.reconnect(savedHandle)) {
+        gameDir = savedHandle;
+        showConnected();
+      }
+      return;
+    }
+
+    gameDir = await GameFolder.pick();
+    savedHandle = gameDir;
+    showConnected();
+  } catch (err) {
+    if (err.name !== 'AbortError') console.error(err);
+  }
+});
+
+document.getElementById('sceneBtn').onclick = () => location.href = 'SceneEditor.html';
+document.getElementById('dialogueBtn').onclick = () => location.href = 'DialogueEditor.html';
+document.getElementById('scriptBtn').onclick = () => location.href = 'ScriptEditor.html';
+document.getElementById('graphicBtn').onclick = () => location.href = 'GraphicEditor.html';
+document.getElementById('audioBtn').onclick = () => location.href = 'AudioEditor.html';
+document.getElementById('modelBtn').onclick = () => location.href = 'ModelEditor.html';
+document.getElementById('OMTsceneBtn').onclick = () => location.href = 'OMTSceneEditor.html';
+
+init();
+</script>
+</body>
+</html>

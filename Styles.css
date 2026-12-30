@@ -1,0 +1,211 @@
+body {
+  background-color: rgb(20, 20, 20);
+  overflow: auto;
+}
+
+.john {
+  border: 1px solid rgb(30, 30, 30);
+  border-radius: 10px;
+  padding: 20px;
+  background-color: rgb(40, 40, 40);
+  max-width: fit-content;
+  margin-left: auto;
+  margin-right: auto;
+  display: grid;
+  grid-template-columns: repeat(2, 150px);
+  gap: 10px;
+}
+
+h1 {
+  color: rgb(225, 225, 225);
+  text-align: center;
+  font-family: 'Trebuchet MS', 'Lucida Sans Unicode', 'Lucida Grande', 'Lucida Sans', Arial, sans-serif;
+  font-weight: bold;
+  font-size: 18px;
+}
+
+p {
+  color: rgb(225, 225, 225);  
+  text-align: center;
+  font-weight: normal;
+  font-family: 'Trebuchet MS', 'Lucida Sans Unicode', 'Lucida Grande', 'Lucida Sans', Arial, sans-serif;
+  font-size: 14px;
+}
+
+.box {
+  border: 1px solid rgb(50, 50, 50);
+  box-sizing: border-box;
+  border-radius: 10px;
+  padding: 10px;
+  background-color: rgb(60, 60, 60);
+  width: 150px;
+  height: 50px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  overflow:hidden;
+  justify-content: center;
+  overflow-wrap: break-word;
+  cursor: pointer;
+}
+
+.box:hover {
+  border-color: white;
+}
+
+main {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  gap: 16px;
+  color: rgb(225, 225, 225);
+  font-family: 'Trebuchet MS', 'Lucida Sans Unicode', 'Lucida Grande', 'Lucida Sans', Arial, sans-serif;
+  font-size: 14px;
+}
+
+aside,
+section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+#editor,
+#grid {
+  box-sizing: border-box;
+  border: 1px solid rgb(50, 50, 50);
+  border-radius: 10px;
+  background-color: rgb(40, 40, 40);
+}
+
+#editor {
+  height: 70vh;
+  padding: 10px;
+  resize: vertical;
+}
+
+#grid {
+  max-height: 70vh;
+  overflow: auto;
+}
+
+button,
+select,
+textarea,
+input {
+  color: rgb(225, 225, 225);
+  font: inherit;
+}
+
+button,
+select,
+input {
+  border: 1px solid rgb(80, 80, 80);
+  border-radius: 6px;
+  background-color: rgb(60, 60, 60);
+}
+
+button {
+  padding: 8px;
+  cursor: pointer;
+}
+
+button:hover:enabled {
+  border-color: white;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+select {
+  padding: 4px;
+}
+
+input[type="checkbox"] {
+  width: auto;
+}
+
+button:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+input:focus-visible {
+  outline: 2px solid white;
+  outline-offset: -2px;
+}
+
+a {
+  color: rgb(150, 200, 255);
+  font-family: 'Trebuchet MS', 'Lucida Sans Unicode', 'Lucida Grande', 'Lucida Sans', Arial, sans-serif;
+  font-size: 14px;
+}
+
+a + main {
+  margin-top: 12px;
+}
+
+/* Shared save-path chooser, including editors without the scene styles. */
+.mediaPathChooser {
+  box-sizing: border-box;
+  width: min(640px, 90vw);
+  padding: 16px;
+  border: 1px solid rgb(80, 80, 80);
+  border-radius: 10px;
+  color: rgb(225, 225, 225);
+  background: rgb(40, 40, 40);
+  font: 14px 'Trebuchet MS', Arial, sans-serif;
+}
+.mediaPathChooser::backdrop { background: rgba(0, 0, 0, 0.6); }
+.mediaPathChooser > label { display: grid; gap: 6px; margin: 10px 0; }
+.mediaPathChooser .pathInput { box-sizing: border-box; width: 100%; margin: 0; padding: 8px; }
+.mediaPathChooser .tools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.mediaPathChooser .findList {
+  display: grid;
+  gap: 6px;
+  min-height: 100px;
+  max-height: 40vh;
+  overflow: auto;
+  margin-top: 10px;
+  padding: 8px;
+  border: 1px solid rgb(60, 60, 60);
+  border-radius: 6px;
+  background: rgb(30, 30, 30);
+  align-content: start;
+}
+.mediaPathChooser .findList button { text-align: left; overflow-wrap: anywhere; }
+.mediaPathChooser .message { text-align: left; overflow-wrap: anywhere; }
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+th,
+td {
+  border: 1px solid rgb(60, 60, 60);
+  padding: 2px;
+}
+
+th {
+  position: sticky;
+  top: 0;
+  background-color: rgb(50, 50, 50);
+  padding: 6px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+#grid input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 90px;
+  padding: 4px;
+}
+
+#grid input[aria-label="Line"] {
+  min-width: 420px;
+}
+
+#grid > button {
+  margin: 8px;
+}

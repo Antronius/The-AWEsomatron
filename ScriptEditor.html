@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Script Editor</title>
+  <link rel="stylesheet" href="Styles.css">
+  <link rel="stylesheet" href="SceneEditor.css">
+  <link rel="stylesheet" href="SceneEditorsBase.css">
+  <style>
+    #findScript { box-sizing: border-box; width: 100%; padding: 6px; }
+    #editor { font-family: Consolas, Menlo, monospace; tab-size: 12; }
+    #lineInfo { min-height: 18px; margin: 0; text-align: left; }
+    #boxes { display: grid; grid-template-columns: minmax(220px, 0.9fr) minmax(0, 1.1fr); align-items: start; gap: 12px; }
+    #boxes[hidden], #lineInfo[hidden], .check[hidden] { display: none; }
+    #listBox, #commandBox { min-width: 0; min-height: 0; }
+    #steps { height: 52vh; min-height: 180px; padding: 6px; width: 100%; box-sizing: border-box; }
+    #steps option { padding: 3px 4px; }
+    #game, #scene { flex: 1; min-width: 0; width: 100%; }
+    #count { color: rgb(170, 170, 170); }
+    #fields { min-width: 0; overflow-wrap: anywhere; }
+    #fields .row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+    #fields .control { flex-wrap: wrap; }
+    #fields .control > input, #fields .control > select { flex: 1 1 140px; }
+    #stepArgs label { display: grid; gap: 4px; margin: 8px 0; }
+    #fields select, #fields input { box-sizing: border-box; width: 100%; min-width: 0; }
+    #fields select { padding: 5px; }
+    #fields button { white-space: nowrap; }
+    @media (max-width: 1000px) {
+      #boxes { grid-template-columns: minmax(0, 1fr); }
+      #steps { height: 36vh; }
+    }
+  </style>
+  <link rel="stylesheet" href="SidebarLists.css">
+</head>
+<body>
+  <h1>Script Editor</h1>
+  <a href="Editor.html">Back to the AWEsomatron</a>
+  <main>
+    <aside>
+      <button type="button" data-new="sbt">Create new SBT</button>
+      <button type="button" data-new="txt">Create new TXT</button>
+      <button type="button" data-new="rat">Create new RAT</button>
+      <button type="button" data-new="sb2">Create new SB2</button>
+      <button type="button" data-new="sb3">Create new SB3</button>
+      <button type="button" data-new="sd2">Create new SD2</button>
+      <button type="button" id="duplicate">New script from duplicate</button>
+      <button type="button" id="refresh" title="Look for new and changed files in the mod folder">Refresh</button>
+      <div class="sidebarFilter"><input type="search" id="findScript" placeholder="Search scripts" aria-label="Search scripts" autocomplete="off"><button type="button" data-clear-sidebar="findScript" aria-label="Clear search">Clear</button></div>
+      <select id="files" size="20" aria-label="Scripts"></select>
+    </aside>
+    <section>
+      <strong id="filename"></strong>
+      <label><input type="checkbox" id="simple" autocomplete="off"> Simple mode</label>
+      <button type="button" id="restore" hidden></button>
+      <div class="tools">
+        <button type="button" id="save" title="Ctrl+S">Save</button>
+        <button type="button" id="undo" title="Ctrl+Z">Undo</button>
+        <button type="button" id="redo" title="Ctrl+Y">Redo</button>
+        <button type="button" id="export">Export</button>
+        <button type="button" id="find" title="Ctrl+F">Find</button>
+        <button type="button" id="check">Check script</button>
+        <button type="button" id="used">Where it is used</button>
+        <button type="button" id="keys">Shortcuts</button>
+      </div>
+      <textarea id="editor" wrap="off" spellcheck="false" aria-label="Script"></textarea>
+      <p id="lineInfo"></p>
+      <form id="lineJump" class="tools">
+        <label for="jumpLine">Go to line</label>
+        <input id="jumpLine" type="number" min="1" value="1" required style="width: 80px" aria-label="Line number">
+        <button id="jumpGo" type="submit">Go</button>
+      </form>
+      <div id="boxes" hidden>
+        <div class="panel" id="listBox">
+          <div class="tools">
+            <span>Commands of</span>
+            <select id="game" aria-label="Commands of"></select>
+          </div>
+          <div class="tools">
+            <span>Runs in</span>
+            <select id="scene" aria-label="Scene the script runs in" title="The scene gives the names, dialogue and floor for the fields. It is not saved in the script."></select>
+          </div>
+          <div class="tools">
+            <button type="button" id="add" title="Insert">Add command</button>
+            <button type="button" id="copyOf" title="Ctrl+D">Duplicate</button>
+            <button type="button" id="copy" title="Ctrl+C">Copy</button>
+            <button type="button" id="paste" title="Ctrl+V">Paste</button>
+            <button type="button" id="remove" title="Delete">Remove</button>
+            <button type="button" id="moveUp" title="Alt+Up">Move up</button>
+            <button type="button" id="moveDown" title="Alt+Down">Move down</button>
+          </div>
+          <select id="steps" multiple aria-label="Commands of the script"></select>
+          <span id="count"></span>
+        </div>
+        <div class="panel" id="commandBox">
+          <div id="fields"></div>
+        </div>
+      </div>
+      <div id="names" hidden></div>
+    </section>
+  </main>
+  <p id="status"></p>
+
+  <dialog id="keysDialog">
+    <h1>Shortcuts</h1>
+    <dl id="keysList"></dl>
+    <button type="button" id="keysClose">Close</button>
+  </dialog>
+
+  <dialog id="checkDialog">
+    <h1 id="checkTitle"></h1>
+    <label class="check"><input type="checkbox" id="checkFiles"> Also list names that are not in the mod folder</label>
+    <p id="checkResult"></p>
+    <div id="checkList"></div>
+    <div class="tools">
+      <button type="button" id="checkEvery">Check every script</button>
+      <button type="button" id="checkClose">Close</button>
+    </div>
+  </dialog>
+
+  <dialog id="findDialog">
+    <h1>Find</h1>
+    <input type="search" id="findText" placeholder="Command, name or other text" aria-label="Text to find" autocomplete="off">
+    <label class="check"><input type="checkbox" id="findAll"> Search in every script in the mod folder</label>
+    <div class="replace">
+      <input type="text" id="findNew" placeholder="Replace it with" aria-label="New text" autocomplete="off">
+      <button type="button" id="findReplace">Replace in this script</button>
+    </div>
+    <p id="findResult"></p>
+    <div id="findList"></div>
+    <button type="button" id="findClose">Close</button>
+  </dialog>
+
+  <dialog id="stepDialog">
+    <h1 id="stepTitle"></h1>
+    <input type="search" id="stepSearch" placeholder="Search" aria-label="Search" autocomplete="off">
+    <select id="stepList" size="10" aria-label="Choices"></select>
+    <p id="stepAbout"></p>
+    <div id="stepArgs"></div>
+    <div id="stepLogic" class="tools">
+      <label class="check"><input type="checkbox" id="stepNot"> Only when this is not true</label>
+      <label class="check">Combine <select id="stepJoin"><option value="and">All must be true</option><option value="or">One is enough</option></select></label>
+    </div>
+    <p id="stepPreview"></p>
+    <div class="tools">
+      <button type="button" id="stepAdd">Add</button>
+      <button type="button" id="stepCancel">Cancel</button>
+    </div>
+  </dialog>
+
+  <dialog id="floorDialog">
+    <h1>Choose on the floor</h1>
+    <p>Seen from above, with the far end at the top. Blue is walkable. The green dot is the player and the orange dots are other 3D elements. White is the square used now.</p>
+    <canvas id="floor" class="floor"></canvas>
+    <p id="floorSpot"></p>
+    <button type="button" id="floorCancel">Cancel</button>
+  </dialog>
+
+  <script src="GameFolder.js"></script>
+  <script src="SceneFormat.js"></script>
+  <script src="OMTSceneFormat.js"></script>
+  <script src="OMTSceneBFBB.js"></script>
+  <script src="SceneImages.js"></script>
+  <script src="SceneView.js"></script>
+  <script src="SceneWorld.js"></script>
+  <script src="SceneScript.js"></script>
+  <script src="ScriptCommands.js"></script>
+  <script src="ScriptScenes.js"></script>
+  <script src="ScriptDialogs.js"></script>
+  <script src="ScriptEditor.js"></script>
+  <script src="SidebarLists.js"></script>
+</body>
+</html>

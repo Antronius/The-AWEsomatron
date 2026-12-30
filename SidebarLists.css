@@ -1,0 +1,28 @@
+/* Shared file browser styling for the editors. */
+main > aside { min-width: 0; }
+main > aside #files {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 300px;
+  flex: 1;
+  padding: 4px;
+  border: 1px solid rgb(80, 80, 80);
+  border-radius: 6px;
+  background: rgb(40, 40, 40);
+}
+main > aside #files option { padding: 3px; }
+main > aside .sidebarFilter {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+main > aside .sidebarFilter input[type="search"] {
+  box-sizing: border-box;
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  margin: 0;
+  padding: 6px;
+}
+main > aside .sidebarFilter button { padding: 6px 8px; }

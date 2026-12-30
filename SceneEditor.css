@@ -1,0 +1,11 @@
+#placeWarning { color: rgb(255, 200, 100); }
+#placeDialog .tools { margin-bottom: 10px; }
+#placeDialog .tools select { flex: 1; width: auto; margin: 0; }
+#combineDialog { width: min(760px, 94vw); }
+#combineList { max-height: 56vh; overflow: auto; margin-bottom: 12px; }
+#combineFile[hidden] { display: none; }
+.recipe { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr); gap: 8px; align-items: center; margin: 4px 0; }
+.recipe.extra { grid-template-columns: auto minmax(0, 1fr); }
+.recipe.script { grid-template-columns: auto minmax(0, 1fr) auto; }
+.recipe input { margin: 0; }
+.entry > .warning, .entry > .speech { margin-left: 0; }

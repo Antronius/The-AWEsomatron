@@ -1,0 +1,724 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Dialogue Editor</title>
+  <link rel="stylesheet" href="Styles.css">
+  <link rel="stylesheet" href="SceneEditor.css">
+  <link rel="stylesheet" href="SceneEditorsBase.css">
+  <style>
+    #editor { font-family: Consolas, Menlo, monospace; tab-size: 12; }
+    main > section { min-width: 0; }
+    #grid { padding: 8px; }
+    #grid table { width: max-content; min-width: 100%; }
+    #grid td, #grid th { padding: 5px; }
+    #grid td { vertical-align: middle; }
+    #grid td:focus-within { background: rgb(65, 65, 65); }
+    #grid input { box-sizing: border-box; }
+    #grid input[data-column="Line"] { min-width: 320px; }
+    #grid th:last-child, #grid td:last-child { position: sticky; right: 0; background: rgb(50, 50, 50); }
+    #grid th:last-child { z-index: 2; }
+    #grid > button { margin: 8px; }
+    #grid[hidden] { display: none; }
+    #grid .tools { flex-wrap: nowrap; }
+    #grid .tools button { padding: 4px 8px; }
+    #findResult { margin: 8px 0; }
+    @media (max-width: 700px) { main { grid-template-columns: 1fr; } }
+  </style>
+  <link rel="stylesheet" href="SidebarLists.css">
+</head>
+<body>
+  <h1>Dialogue Editor</h1>
+  <a href="Editor.html">Back to the AWEsomatron</a>
+  <main>
+    <aside>
+      <button type="button" data-new="sbt">Create new SBT</button>
+      <button type="button" data-new="txt">Create new TXT (Cars)</button>
+      <button type="button" data-new="rat">Create new RAT</button>
+      <button type="button" data-new="sb2">Create new SB2</button>
+      <button type="button" data-new="sb3">Create new SB3</button>
+      <button type="button" data-new="sd2">Create new SD2</button>
+      <button type="button" id="duplicate">New dialogue from duplicate</button>
+      <button type="button" id="refresh" title="Look for new files in the mod folder">Refresh</button>
+      <div class="sidebarFilter"><input id="fileFilter" type="search" placeholder="Search dialogue files" aria-label="Search dialogue files" autocomplete="off"><button type="button" data-clear-sidebar="fileFilter" aria-label="Clear search">Clear</button></div>
+      <select id="files" size="20" aria-label="Dialogue files"></select>
+    </aside>
+    <section>
+      <strong id="filename"></strong>
+      <label><input type="checkbox" id="simple" autocomplete="off"> Simple mode</label>
+      <div class="tools">
+        <button type="button" id="save">Save</button>
+        <button type="button" id="undo" title="Ctrl+Z">Undo</button>
+        <button type="button" id="redo" title="Ctrl+Y">Redo</button>
+        <button type="button" id="export">Export</button>
+        <button type="button" id="find" title="Ctrl+F">Find</button>
+      </div>
+      <textarea id="editor" wrap="off" spellcheck="false" aria-label="Dialogue"></textarea>
+      <div id="grid" hidden></div>
+    </section>
+  </main>
+  <p id="status" role="status" aria-live="polite"></p>
+  <dialog id="findDialog">
+    <h1>Find</h1>
+    <input id="findText" type="search" placeholder="Text to find" aria-label="Text to find">
+    <label class="check"><input type="checkbox" id="findAll"> Search in every dialogue file</label>
+    <div class="replace">
+      <input id="replaceText" type="text" placeholder="Replace with" aria-label="Replacement text">
+      <button type="button" id="replaceAll">Replace all in file</button>
+    </div>
+    <p id="findResult" aria-live="polite"></p>
+    <div id="findList"></div>
+    <div class="tools">
+      <button type="button" id="findNext">Find next</button>
+      <button type="button" id="findClose">Close</button>
+    </div>
+  </dialog>
+
+  <script src="GameFolder.js"></script>
+  <script>
+const $ = id => document.getElementById(id);
+const chars = new TextDecoder('windows-1252').decode(Uint8Array.from({ length: 256 }, (_, i) => i));
+const COLUMNS = ['Scene', 'Conver.', 'Thread', 'Nest', 'Speaker', 'Line', 'Repeat', 'Condition', 'Prevent', 'Povent'];
+const SB2_COLUMNS = ['Scene', 'Conver.', 'Thread', 'Nest', 'Speaker', 'Listener', 'Line', 'Repeat', 'Condition', 'Prevent', 'Povent'];
+const TYPES = /\.(sbt|sb3|sb2|sd2|rat|txt)$/i;
+const FOLDERS = ['dialogue', 'text'];
+let files = [];
+let file = null;
+let dirty = false;
+let selected = -1;
+let folder = null;
+let history = [];
+let future = [];
+let lastText = '';
+let savedText = null;
+let searchVersion = 0;
+
+const extensionOf = name => name.split('.').pop().toLowerCase();
+const status = message => { $('status').textContent = message; };
+
+function decodeRecords(bytes) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const count = view.getUint16(0, true);
+  const records = [];
+  let offset = 2;
+  for (let i = 0; i < count; i++) {
+    const length = view.getUint16(offset, true);
+    offset += 2;
+    if (offset + length > bytes.length) throw new Error('A record runs past the end of the file.');
+    records.push(Array.from(bytes.subarray(offset, offset + length), b => chars[b ^ 0x30]).join(''));
+    offset += length;
+  }
+  if (offset !== bytes.length) throw new Error('There are unexpected bytes at the end of the file.');
+  return records.join('');
+}
+
+function encodeRecords(text) {
+  const records = text ? text.split(/(?<=\n)/) : [];
+  if (records.length > 65535) throw new Error('Too many lines.');
+  const output = [records.length & 255, records.length >> 8];
+  records.forEach((record, row) => {
+    if (record.length > 65535) throw new Error(`Line ${row + 1} is too long.`);
+    output.push(record.length & 255, record.length >> 8);
+    for (const c of record) {
+      const code = chars.indexOf(c);
+      if (code < 0) throw new Error(`Line ${row + 1} has a character that can't be saved: ${c}`);
+      output.push(code ^ 0x30);
+    }
+  });
+  return Uint8Array.from(output);
+}
+
+function encodeFile() {
+  let text = file.crlf ? file.text.replace(/\n/g, '\r\n') : file.text;
+  if (file.ext !== 'txt') return encodeRecords(text);
+  if (file.bom) text = '\uFEFF' + text;
+  if (file.ansi) {
+    return Uint8Array.from(text, c => {
+      const code = chars.indexOf(c);
+      if (code < 0) throw new Error(`This text file can't store the character: ${c}`);
+      return code;
+    });
+  }
+  return new TextEncoder().encode(text);
+}
+
+function parseFile(name, bytes) {
+  const result = { name, ext: extensionOf(name), bom: false, ansi: false };
+  let text;
+  if (result.ext === 'txt') {
+    try {
+      text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+    } catch {
+      text = new TextDecoder('windows-1252').decode(bytes);
+      result.ansi = true;
+    }
+    if (text.startsWith('\uFEFF')) {
+      result.bom = true;
+      text = text.slice(1);
+    }
+  } else {
+    text = decodeRecords(bytes);
+  }
+  result.crlf = text.includes('\r\n');
+  result.text = text.replace(/\r\n?/g, '\n');
+  return result;
+}
+
+function show(newFile, isDirty) {
+  file = newFile;
+  dirty = isDirty;
+  history = [];
+  future = [];
+  lastText = file.text;
+  savedText = isDirty ? null : file.text;
+  $('filename').textContent = file.name;
+  render();
+}
+
+function changed() {
+  if (file && file.text !== lastText) {
+    history.push(lastText);
+    if (history.length > 200) history.shift();
+    future = [];
+    lastText = file.text;
+  }
+  dirty = true;
+  status('Unsaved changes');
+  updateHistory();
+}
+
+function updateHistory() {
+  $('undo').disabled = !history.length;
+  $('redo').disabled = !future.length;
+}
+
+function stepHistory(redo) {
+  if (!file) return;
+  const from = redo ? future : history;
+  const to = redo ? history : future;
+  if (!from.length) return;
+  to.push(file.text);
+  file.text = from.pop();
+  lastText = file.text;
+  dirty = savedText === null || file.text !== savedText;
+  render();
+  status(dirty ? 'Unsaved changes' : 'No unsaved changes');
+}
+
+function canLeave() {
+  return !dirty || confirm('Discard your unsaved changes?');
+}
+
+function columnsFor(lines) {
+  if (file.ext === 'sb3') return { names: ['Line'], start: 0 };
+  if (file.ext === 'sd2') return { names: ['Speaker', 'Line'], start: 0 };
+  if ((lines[0] || '').startsWith('Scene\t')) return { names: lines[0].split('\t'), start: 1 };
+  return { names: SB2_COLUMNS, start: 0 };
+}
+
+function splitLine(line) {
+  if (file.ext === 'sb3') return [line];
+  if (file.ext !== 'sd2') return line.split('\t');
+  const at = line.indexOf(' - ');
+  return at < 0 ? ['', line] : [line.slice(0, at), line.slice(at + 3)];
+}
+
+function joinLine(cells) {
+  if (file.ext === 'sb3') return cells[0];
+  if (file.ext !== 'sd2') return cells.join('\t');
+  return cells[0] ? `${cells[0]} - ${cells[1]}` : cells[1];
+}
+
+function newRow(lines, names, start) {
+  if (file.ext === 'sb3') return 'New line';
+  if (file.ext === 'sd2') return 'SPEAKER - New line';
+  const last = lines.slice(start).filter(line => line.trim()).pop();
+  const previous = last ? last.split('\t') : [];
+  const scene = file.name.replace(/\.[^.]+$/, '');
+  return names.map((name, i) => {
+    if (name === 'Scene') return previous[i] || scene;
+    if (name === 'Conver.' || name === 'Thread') return previous[i] || 'a';
+    if (name === 'Nest') {
+      return /^[a-y]$/i.test(previous[i]) ? String.fromCharCode(previous[i].charCodeAt(0) + 1) : 'a';
+    }
+    if (['Repeat', 'Condition', 'Prevent', 'Povent'].includes(name)) return '0';
+    return '';
+  }).join('\t');
+}
+
+function makeButton(label, action) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = label;
+  button.addEventListener('click', action);
+  return button;
+}
+
+function renderGrid() {
+  const lines = file.text.split('\n');
+  const { names, start } = columnsFor(lines);
+  const width = Math.max(names.length, ...lines.map(line => splitLine(line).length));
+  const table = document.createElement('table');
+  const head = table.createTHead().insertRow();
+  for (let i = 0; i <= width; i++) {
+    const th = document.createElement('th');
+    th.textContent = i < width ? names[i] || `Extra ${i + 1}` : '';
+    th.scope = 'col';
+    head.append(th);
+  }
+  const body = table.createTBody();
+  const indices = lines.map((line, index) => index >= start && line.trim() ? index : -1).filter(index => index >= 0);
+  function moveRow(index, direction) {
+    const target = indices[indices.indexOf(index) + direction];
+    if (target === undefined) return;
+    [lines[index], lines[target]] = [lines[target], lines[index]];
+    file.text = lines.join('\n');
+    changed();
+    renderGrid();
+  }
+  lines.forEach((line, index) => {
+    if (index < start || !line.trim()) return;
+    const row = body.insertRow();
+    const cells = splitLine(line);
+    for (let i = 0; i < width; i++) {
+      const input = document.createElement('input');
+      input.value = cells[i] ?? '';
+      input.dataset.column = names[i] || '';
+      input.setAttribute('aria-label', `Row ${index + 1}, ${names[i] || `Extra ${i + 1}`}`);
+      input.addEventListener('input', () => {
+        while (cells.length <= i) cells.push('');
+        cells[i] = input.value.replace(/\t/g, ' ');
+        lines[index] = joinLine(cells);
+        file.text = lines.join('\n');
+        changed();
+      });
+      row.insertCell().append(input);
+    }
+    const actions = document.createElement('div');
+    actions.className = 'tools';
+    const up = makeButton('Up', () => moveRow(index, -1));
+    const down = makeButton('Down', () => moveRow(index, 1));
+    up.disabled = index === indices[0];
+    down.disabled = index === indices[indices.length - 1];
+    actions.append(up, down, makeButton('Duplicate', () => {
+      lines.splice(index + 1, 0, lines[index]);
+      file.text = lines.join('\n');
+      changed();
+      renderGrid();
+    }), makeButton('Delete', () => {
+      if (!confirm('Delete this row?')) return;
+      lines.splice(index, 1);
+      file.text = lines.join('\n');
+      changed();
+      renderGrid();
+    }));
+    row.insertCell().append(actions);
+  });
+  const add = makeButton('Add row', () => {
+    let at = lines.length;
+    while (at > 0 && !lines[at - 1].trim()) at--;
+    lines.splice(at, 0, newRow(lines, names, start));
+    file.text = lines.join('\n');
+    changed();
+    renderGrid();
+  });
+  $('grid').replaceChildren(table, add);
+}
+
+function render() {
+  const simple = $('simple').checked;
+  $('editor').hidden = simple;
+  $('grid').hidden = !simple;
+  $('grid').replaceChildren();
+  $('save').disabled = !file;
+  $('export').disabled = !file;
+  $('editor').disabled = !file;
+  $('editor').value = file ? file.text : '';
+  $('duplicate').disabled = !file;
+  updateHistory();
+  if (file && simple) renderGrid();
+}
+
+async function scan(dir, path = '', owners = [], found = [], folders = []) {
+  if (FOLDERS.includes(dir.name.toLowerCase())) {
+    const target = { handle: dir, name: dir.name.toLowerCase(), path, count: 0 };
+    folders.push(target);
+    owners = [...owners, target];
+  }
+  for await (const entry of dir.values()) {
+    if (entry.kind === 'directory') {
+      await scan(entry, `${path}${entry.name}/`, owners, found, folders);
+    } else if (owners.length && TYPES.test(entry.name)) {
+      found.push({ path: path + entry.name, handle: entry });
+      owners.forEach(owner => owner.count++);
+    }
+  }
+  return { found, folders };
+}
+
+function showFileOptions() {
+  const query = $('fileFilter').value.toLowerCase();
+  const options = [];
+  files.forEach((item, i) => {
+    if (item.handle.name.toLowerCase().includes(query)) options.push(new Option(item.handle.name, String(i)));
+  });
+  $('files').replaceChildren(...options);
+  $('files').value = String(selected);
+}
+
+function matchCount() {
+  const query = $('findText').value;
+  if (!file || !query) return 0;
+  let count = 0, pos = 0;
+  while ((pos = file.text.indexOf(query, pos)) !== -1) {
+    count++;
+    pos += query.length;
+  }
+  return count;
+}
+
+function selectMatch(at, length) {
+  if ($('simple').checked) {
+    $('simple').checked = false;
+    render();
+  }
+  $('findDialog').close();
+  const editor = $('editor');
+  editor.focus();
+  editor.setSelectionRange(at, at + length);
+}
+
+function findNext() {
+  const query = $('findText').value;
+  if (!file || !query) return;
+  const editor = $('editor');
+  let at = file.text.indexOf(query, editor.selectionEnd);
+  if (at < 0) at = file.text.indexOf(query);
+  if (at < 0) { $('findResult').textContent = 'No matches in the current file.'; return; }
+  selectMatch(at, query.length);
+}
+
+async function openResult(index, at, length) {
+  if (index !== selected) {
+    if (!await openSelected(index)) return;
+    $('fileFilter').value = '';
+    showFileOptions();
+  }
+  if (file) selectMatch(at, length);
+}
+
+async function searchFiles() {
+  const version = ++searchVersion;
+  const query = $('findText').value;
+  const all = $('findAll').checked;
+  const list = $('findList');
+  list.replaceChildren();
+  $('findResult').textContent = '';
+  $('replaceAll').disabled = !query || !file;
+  $('findNext').disabled = !query || !file;
+  if (!query) return;
+  $('findResult').textContent = 'Searching...';
+  const items = all ? files.map((item, index) => ({ item, index })) : [{ index: selected }];
+  if (all && file && selected < 0) items.unshift({ index: -1 });
+  let count = 0, matchedFiles = 0, skipped = 0;
+  for (const { item, index } of items) {
+    if (version !== searchVersion) return;
+    let text;
+    try {
+      if ((!all || index === selected) && file) text = file.text;
+      else if (item) {
+        const source = await item.handle.getFile();
+        text = parseFile(item.handle.name, new Uint8Array(await source.arrayBuffer())).text;
+      } else continue;
+    } catch {
+      skipped++;
+      continue;
+    }
+    if (version !== searchVersion) return;
+    let at = 0, fileCount = 0;
+    while ((at = text.indexOf(query, at)) !== -1) {
+      count++;
+      fileCount++;
+      if (count <= 300) {
+        const matchAt = at;
+        const line = text.slice(0, at).split('\n').length;
+        const excerpt = text.slice(text.lastIndexOf('\n', at - 1) + 1, text.indexOf('\n', at) < 0 ? text.length : text.indexOf('\n', at)).replace(/\t/g, '  ');
+        const label = all ? (item?.handle.name || file?.name) : file?.name;
+        const result = makeButton(`${label}  ·  Line ${line}`, () => openResult(index, matchAt, query.length));
+        const preview = document.createElement('small');
+        preview.textContent = excerpt.slice(0, 180);
+        result.append(preview);
+        list.append(result);
+      }
+      at += query.length;
+    }
+    if (fileCount) matchedFiles++;
+  }
+  if (version !== searchVersion) return;
+  $('findResult').textContent = `${count} matches in ${matchedFiles} files` +
+    (count > 300 ? ' (showing first 300)' : '') + (skipped ? ` · ${skipped} files could not be read` : '');
+}
+
+function openFind() {
+  if (!$('findDialog').open) $('findDialog').showModal();
+  $('findText').focus();
+  $('findText').select();
+  searchFiles();
+}
+
+function replaceAll() {
+  const query = $('findText').value;
+  const count = matchCount();
+  if (!file || !query || !count) return;
+  if (!confirm(`Replace ${count} matches in ${file.name}?`)) return;
+  file.text = file.text.split(query).join($('replaceText').value);
+  changed();
+  render();
+  searchFiles();
+  status(`Replaced ${count} matches. Unsaved changes.`);
+}
+
+async function listFiles() {
+  status('Scanning...');
+  files = (await scan(folder)).found.sort((a, b) =>
+    a.handle.name.localeCompare(b.handle.name) || a.path.localeCompare(b.path));
+  selected = -1;
+  showFileOptions();
+  status(`${files.length} dialogue files found`);
+}
+
+async function openSelected(requestedIndex) {
+  if (typeof requestedIndex !== 'number' && $('files').value === '') return false;
+  const index = typeof requestedIndex === 'number' ? requestedIndex : Number($('files').value);
+  if (!canLeave()) {
+    $('files').value = String(selected);
+    return false;
+  }
+  try {
+    const { handle } = files[index];
+    const source = await handle.getFile();
+    const bytes = new Uint8Array(await source.arrayBuffer());
+    const parsed = parseFile(handle.name, bytes);
+    file = parsed;
+    if (parsed.ext !== 'txt') {
+      const rebuilt = encodeFile();
+      if (rebuilt.length !== bytes.length || rebuilt.some((b, i) => b !== bytes[i])) {
+        file = null;
+        throw new Error("This file can't be edited without changing its structure.");
+      }
+    }
+    parsed.handle = handle;
+    parsed.path = files[index].path;
+    selected = index;
+    $('files').value = String(index);
+    show(parsed, false);
+    status('Opened');
+    return true;
+  } catch (error) {
+    file = null;
+    dirty = false;
+    selected = -1;
+    $('files').selectedIndex = -1;
+    $('filename').textContent = '';
+    render();
+    status(error.message);
+    return false;
+  }
+}
+
+function createFile(type) {
+  if (!canLeave()) return;
+  const scene = prompt('File name (without extension):', 'newscene')?.trim();
+  if (!scene) return;
+  const header = [...COLUMNS, 'Stage Directions'].join('\t');
+  const row = [scene, 'a', 'a', 'a', 'Speaker', 'New line', '0', '0', '0', '0'];
+  const templates = {
+    sbt: `${header}\n${[...row, ''].join('\t')}\n`,
+    rat: `${header}\n${[...row, ''].join('\t')}\n`,
+    txt: `${COLUMNS.join('\t')}\n${row.join('\t')}\n`,
+    sb2: `${[scene, 'A', 'A', 'A', 'Speaker', 'Listener', 'New line', '0', '0', '0', '0'].join('\t')}\n`,
+    sb3: 'New line\n',
+    sd2: 'SPEAKER - New line\n'
+  };
+  selected = -1;
+  $('files').selectedIndex = -1;
+  show({ name: `${scene}.${type}`, ext: type, text: templates[type], crlf: type === 'txt', bom: false, ansi: false }, true);
+  status('New file. Use Save to add it to your mod folder.');
+}
+
+function duplicateFile() {
+  if (!file) return;
+  const name = prompt('File name without extension:', file.name.replace(/\.[^.]+$/, '') + '_copy')?.trim();
+  if (!name) return;
+  const copy = { name: `${name}.${file.ext}`, ext: file.ext, text: file.text,
+    crlf: file.crlf, bom: file.bom, ansi: file.ansi };
+  selected = -1;
+  $('files').selectedIndex = -1;
+  show(copy, true);
+  status('New file. Use Save to add it to your mod folder.');
+}
+
+async function refreshFiles() {
+  if (!folder) return;
+  $('refresh').disabled = true;
+  try {
+    await listFiles();
+    selected = file?.path ? files.findIndex(item => item.path === file.path) : -1;
+    $('files').value = String(selected);
+  } catch (error) {
+    status(`Refresh failed: ${error.message}`);
+  } finally {
+    $('refresh').disabled = false;
+  }
+}
+
+async function findNewFileFolder() {
+  const { folders } = await scan(folder);
+  folders.sort((a, b) =>
+    b.count - a.count ||
+    (b.name === 'dialogue') - (a.name === 'dialogue') ||
+    a.path.localeCompare(b.path));
+  if (!folders.length) throw new Error('No folder called dialogue or text was found.');
+  return folders[0];
+}
+
+async function fileExists(dir, name) {
+  try {
+    await dir.getFileHandle(name);
+    return true;
+  } catch (error) {
+    if (error.name === 'NotFoundError') return false;
+    throw error;
+  }
+}
+
+async function saveFile() {
+  if (!file) return;
+  const current = file;
+  $('save').disabled = true;
+  try {
+    if (!folder) throw new Error('Choose a mod folder on the main page first.');
+    const bytes = encodeFile();
+    const text = current.text;
+    let { handle, path } = current;
+    if (!handle) {
+      const target = await findNewFileFolder();
+      path = target.path + current.name;
+      if (await fileExists(target.handle, current.name) && !confirm(`Replace the existing ${current.name}?`)) return;
+      handle = await target.handle.getFileHandle(current.name, { create: true });
+    }
+    const writable = await handle.createWritable();
+    await writable.write(bytes);
+    await writable.close();
+    const isNew = !current.handle;
+    current.handle = handle;
+    current.path = path;
+    if (file === current) {
+      savedText = text;
+      dirty = current.text !== text;
+    }
+    if (isNew) {
+      await listFiles();
+      selected = files.findIndex(item => item.path === file?.path);
+      $('files').value = String(selected);
+    }
+    status(`Saved ${current.name}`);
+  } catch (error) {
+    status(`Save failed: ${error.message}`);
+  } finally {
+    $('save').disabled = !file;
+  }
+}
+
+function exportFile() {
+  if (!file) return;
+  try {
+    const url = URL.createObjectURL(new Blob([encodeFile()], { type: 'application/octet-stream' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = file.name;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    status(`Exported ${file.name}`);
+  } catch (error) {
+    status(error.message);
+  }
+}
+
+async function reconnect() {
+  try {
+    if (await GameFolder.reconnect(folder)) {
+      await listFiles();
+      return;
+    }
+    status('Access was not allowed. Click anywhere to try again.');
+  } catch (error) {
+    status(error.message);
+  }
+  document.addEventListener('click', reconnect, { once: true });
+}
+
+async function init() {
+  render();
+  try {
+    const saved = await GameFolder.get();
+    folder = saved.handle;
+    if (!folder) {
+      status('Choose a mod folder on the main page first.');
+    } else if (saved.granted) {
+      await listFiles();
+    } else {
+      status(`Click anywhere to allow access to "${folder.name}".`);
+      document.addEventListener('click', reconnect, { once: true });
+    }
+  } catch (error) {
+    status(error.message);
+  }
+}
+
+$('fileFilter').addEventListener('input', showFileOptions);
+$('find').addEventListener('click', openFind);
+$('findText').addEventListener('input', searchFiles);
+$('findAll').addEventListener('change', searchFiles);
+$('findClose').addEventListener('click', () => $('findDialog').close());
+$('findDialog').addEventListener('close', () => { searchVersion++; });
+$('findNext').addEventListener('click', findNext);
+$('replaceAll').addEventListener('click', replaceAll);
+$('undo').addEventListener('click', () => stepHistory(false));
+$('redo').addEventListener('click', () => stepHistory(true));
+$('duplicate').addEventListener('click', duplicateFile);
+$('refresh').addEventListener('click', refreshFiles);
+$('files').addEventListener('change', openSelected);
+$('simple').addEventListener('change', render);
+$('save').addEventListener('click', saveFile);
+$('export').addEventListener('click', exportFile);
+$('editor').addEventListener('input', () => {
+  if (!file) return;
+  file.text = $('editor').value;
+  changed();
+});
+document.addEventListener('keydown', event => {
+  if (!(event.ctrlKey || event.metaKey)) return;
+  const key = event.key.toLowerCase();
+  if (key === 'f') { event.preventDefault(); openFind(); }
+  else if (key === 's') { event.preventDefault(); saveFile(); }
+  else if (!$('findDialog').open && (key === 'z' || key === 'y')) {
+    event.preventDefault();
+    stepHistory(key === 'y' || event.shiftKey);
+  }
+});
+document.querySelectorAll('[data-new]').forEach(button => {
+  button.addEventListener('click', () => createFile(button.dataset.new));
+});
+window.addEventListener('beforeunload', event => {
+  if (dirty) event.preventDefault();
+});
+
+init();
+  </script>
+  <script src="SidebarLists.js"></script>
+</body>
+</html>
+
