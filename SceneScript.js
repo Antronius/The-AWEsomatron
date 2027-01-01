@@ -1,5 +1,5 @@
 const SceneScript = (() => {
-  const ALL = 'sb4 sb5 car brt', SPONGE = 'sb4 sb5 brt', PIPES = ['sb5', 'brt'];
+  const ALL = 'sb4 sb5 car brt', SPONGE = 'sb4 sb5 brt', PIPES = ['sb4', 'sb5', 'brt'];
   const number = (name, value, optional) => ({ name, kind: 'number', value, optional });
   const word = (name, optional, hint = '') => ({ name, kind: 'word', optional, hint });
   const from = (kind, name, optional) => ({ name, kind, optional });
@@ -83,7 +83,7 @@ const SceneScript = (() => {
     command('Talking', 'retalk', 'Restart a conversation', 'Starts the conversation with this letter again.', [from('line', 'Conversation')]),
     command('Scene', 'scene', 'Go to another scene', 'Changes the scene. The player appears at the start point.', [from('scene', 'Scene'), number('Start point', 1), pick('Arrive', [['', 'Default'], ['1', 'Walk in'], ['0', 'Stand still']], true)]),
     command('Scene', 'location', 'Go to another location', 'Loads every scene in scenes\\(location) and opens number 01. The player appears at the start point.', [from('room', 'Location'), number('Start point', 1), pick('Arrive', [['1', 'Walk in'], ['0', 'Stand still']])], 'car'),
-    command('Scene', 'location', 'Go to another location', 'Loads a LOC file from the scenes folder and unlocks it on the map. A number chooses the start point and uses the normal loading screen. A name chooses a loading screen from elements\\interface\\loading.', [from('location', 'Location'), from('arrival', 'Start point or loading screen'), from('scene', 'First scene', true)], 'sb5'),
+    command('Scene', 'location', 'Go to another location', 'Loads a LOC file from the scenes folder and unlocks it on the map. A number chooses the start point and uses the normal loading screen. A name chooses a loading screen from elements\\interface\\loading.', [from('location', 'Location'), from('arrival', 'Start point or loading screen', true), from('scene', 'First scene', true)], 'sb5'),
     command('Scene', 'locmap', 'Go to a location on the map', 'Like the command above, but nothing happens while the location is locked.', [from('location', 'Location'), number('Start point', 1), from('scene', 'First scene', true), from('loading', 'Loading screen', true)], 'sb5'),
     command('Scene', 'unlockloc', 'Unlock a location on the map', 'Also remembers the tag map_(location).', [from('mapPlace', 'Location')], 'sb5'),
     command('Scene', 'lockloc', 'Lock a location on the map', 'The player can no longer travel there with the map.', [from('mapPlace', 'Location')], 'sb5'),
@@ -195,7 +195,7 @@ const SceneScript = (() => {
     condition('code', 'The code TRGTEXC was used', 'True after the player has entered this cheat code.', [], 'car'),
     condition('demo', 'This is the demo', 'Only true in the demo version.')
   ];
-  const EXTRA = { sb4: ['0', 'zero', 'combine'], sb5: ['0', '1', 'zero', 'combine'], car: ['0', 'action', 'zero'], brt: ['0', '1', 'zero', 'combine', 'debug', 'e3', 'games', 'photo', 'round'] };
+  const EXTRA = { sb4: ['0', 'zero', 'combine', 'give'], sb5: ['0', '1', 'zero', 'combine', 'give'], car: ['0', 'action', 'zero'], brt: ['0', '1', 'zero', 'combine', 'debug', 'e3', 'games', 'photo', 'round'] };
   const DOORS = ['open', 'opena', 'close', 'show', 'hide'];
 
   const allowed = (item, game) => item.games.split(' ').includes(game);
@@ -255,8 +255,8 @@ const SceneScript = (() => {
   const threadOf = (lines, line) => /^[a-z]{2}/i.test(line) && lines.find(({ thread }) => thread?.[0]?.toLowerCase() === line[1].toLowerCase()) || lines[0];
   function voiceOf(line, { thread, nest }, scene, file) {
     const conversation = /^[a-z]/i.test(line) ? line[0] : line;
-    const talk = SceneWorld.talkName(file, scene), folder = scene.game === 'brt' ? `vo\\${talk}` : 'sounds\\vo';
-    return ['car', 'brt'].includes(scene.game) && /^[a-z0-9]$/i.test(thread ?? '') && /^[a-z]$/i.test(nest ?? '') ? `  (${folder}\\${talk}${conversation}${thread}${nest}.wav)`.toLowerCase() : '';
+    const talk = SceneWorld.talkName(file, scene), folder = scene.game === 'car' ? 'sounds\\vo' : `vo\\${talk}`;
+    return ['sb4', 'car', 'brt'].includes(scene.game) && /^[a-z0-9]$/i.test(thread ?? '') && /^[a-z]$/i.test(nest ?? '') ? `  (${folder}\\${talk}${conversation}${thread}${nest}.wav)`.toLowerCase() : '';
   }
 
   const preview = (text, scene) => talks(text, scene).map(({ line, file, here }) => ({ line, file, here, found: SceneWorld.conversation(file, line, here) })).filter(({ found }) => found).map(({ line, file, here, found }) => `${line}  ${spoken(threadOf(found, line))}${here ? voiceOf(line, threadOf(found, line), here, file) : ''}`).join('\n');
@@ -399,7 +399,8 @@ const SceneScript = (() => {
 
   function checkFilm(part) {
     const [name, first = '', ...rest] = part.split(/\s+/), target = first.toLowerCase();
-    if (['castactor', 'dismissactor', 'setrole'].includes(name.toLowerCase()) && !Object.keys(ACTORS).some(actor => target && actor.includes(target))) return `There is no actor called "${first}". Use a name such as kevincc or reporter.`;
+    // The game looks for the word anywhere in the path of the picture of the actor, such as \patrick.tga.
+    if (['castactor', 'dismissactor', 'setrole'].includes(name.toLowerCase()) && !Object.keys(ACTORS).some(actor => target && `\\${actor}.tga`.includes(target.replaceAll('\\\\', '\\')))) return `There is no actor called "${first}". Use a name such as kevincc or reporter.`;
     if (name.toLowerCase() === 'placeprop' && !(target in PROPS)) return `There is no prop called "${first}". Use good, great or awe with a number from 01 to 09, such as good05.`;
     if (/^mg_/i.test(name) && target === 'start' && rest.length < 3) return 'Starting a minigame needs three words after "start": the location, the scene to return to and the tag to remember after a win.';
     return '';
@@ -465,7 +466,7 @@ const SceneScript = (() => {
     for (const [, target] of text.matchAll(/(?:^|,)\s*scene\s+([^\s,]+)/gi)) {
       const found = places.map(place => SceneWorld.targetIn(place, target));
       if (places.length && found.every(match => !match)) return `The location ${places.map(({ name }) => name).join(', ')} does not include "${target}", so this does nothing.`;
-      const other = found.find(match => match && SceneWorld.fileName(match.path).toLowerCase() !== target.toLowerCase());
+      const wanted = target.toLowerCase().replace(/\.\w+$/, ''), other = found.find((match, i) => match && SceneWorld.fileName(match.path).toLowerCase() !== wanted && places[i].scenes.filter(({ path }) => SceneWorld.contains(path, target)).length > 1);
       if (other) return `"${target}" opens "${SceneWorld.fileName(other.path)}", because its name also contains "${target}" and it comes first in the location.`;
     }
     return '';
@@ -488,5 +489,5 @@ const SceneScript = (() => {
   const items = scene => [...new Set(choices('item', { scene, scenes: [] }))];
   const elementNames = scene => [...new Set(choices('element', { scene, scenes: [] }))];
 
-  return { COMMANDS, OTHER, allowed, choices, open, items, elementNames, check, preview, walks, routes, destination, strings, MINIGAMES, ROLES, CURSORS, ANIMATIONS, COMBINE };
+  return { COMMANDS, OTHER, allowed, choices, open, items, elementNames, check, follow, preview, walks, routes, destination, strings, MINIGAMES, ROLES, CURSORS, ANIMATIONS, COMBINE };
 })();

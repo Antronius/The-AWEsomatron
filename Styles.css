@@ -49,8 +49,47 @@ p {
   cursor: pointer;
 }
 
+/* As wide as both columns of the main page. */
+.box.wide {
+  grid-column: 1 / -1;
+  width: auto;
+}
+
+a.box {
+  text-decoration: none;
+}
+
+#recent {
+  max-width: 332px;
+  margin: 16px auto 0;
+}
+
+#recent a {
+  display: block;
+  padding: 4px 0;
+  overflow-wrap: anywhere;
+}
+
+#recent small {
+  color: rgb(170, 170, 170);
+}
+
 .box:hover {
   border-color: white;
+}
+
+.box:focus-visible {
+  outline: 2px solid white;
+  outline-offset: -2px;
+}
+
+.box.soon {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.box.soon:hover {
+  border-color: rgb(50, 50, 50);
 }
 
 main {
@@ -120,6 +159,13 @@ button:disabled {
 
 select {
   padding: 4px;
+}
+
+/* Long names in lists continue on the next line. */
+select[size] option,
+select[multiple] option {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 input[type="checkbox"] {

@@ -6,8 +6,8 @@ const ScriptCommands = (() => {
     brt: { title: 'Bratz: Rock Angelz', word: 63, line: 255 },
     sb2: { title: 'SpongeBob: Employee of the Month', word: 31, line: 255, lines: 50, tabs: true },
     sd2: { title: 'Scooby-Doo 2: Monsters Unleashed', word: 31, line: 255, lines: 100, tabs: true },
-    sb3: { title: 'Games with SB3 files (guessed commands)', word: 31, line: 255, tabs: true },
-    bfbb: { title: 'Battle for Bikini Bottom (PC)', word: 31, line: 255, tabs: true }
+    bfbb: { title: 'Battle for Bikini Bottom (PC)', word: 31, line: 255, lines: 50, tabs: true },
+    ...Object.fromEntries(Object.entries(ScriptNighty.TITLES).map(([game, title]) => [game, { title, word: ScriptNighty.LINE, line: ScriptNighty.LINE }]))
   };
   const number = (name, value = '', optional = false) => ({ name, kind: 'number', value, optional });
   const word = (name, kind = 'word', optional = false, hint = '') => ({ name, kind, optional, hint });
@@ -170,8 +170,18 @@ const ScriptCommands = (() => {
       condition('Other', 'debug', 'Cheats are on', 'Only true in the debug mode of the developers.')
     ]
   };
-  const TWO = /^(completed|played|level|score|from|player|user)$/i;
-  const BFBB_CONDITIONS = [condition('Progress', 'result', 'Minigame result', 'Checks the result reported by the minigame.', [number('Result', 1)])];
+  const BFBB_CONDITIONS = [
+    condition('Progress', 'completed', 'A minigame is completed', 'Checks the saved result of a minigame.', [number('Minigame', 0), number('Value', 0)]),
+    condition('Progress', 'level', 'Level', 'Compares the level of the minigame.', [number('Number', 1)]),
+    condition('Progress', 'result', 'Minigame result', 'Compares the result of the last minigame with a number.', [number('Result', 1)]),
+    condition('Progress', 'condition', 'Minigame condition', 'Asks the code of the minigame. What the numbers mean depends on the minigame.', [number('First number', 0), number('Second number', '', true)]),
+    condition('Player', 'from', 'Came from a scene', 'True when the player came from this scene.', [word('Scene', 'scene')]),
+    condition('Player', 'user', 'The saved player is', 'True when this saved player is chosen.', [number('Saved player', 0)]),
+    condition('Other', 'options', 'An option is', 'Compares one of the options of the game with a value.', [number('Option', 1), number('Value', 1)]),
+    condition('Other', 'zero', 'Never', 'Never true.'),
+    condition('Other', 'demo', 'Demo mode', 'Never true in this version of the game.'),
+    condition('Other', 'debug', 'Cheats are on', 'Never true in this version of the game.')
+  ];
   const SIZES = { first: 1, cinematics: 1, debug: 1, zero: 1, 0: 1, options: 3 };
 
   function parts(text, game) {
@@ -181,7 +191,7 @@ const ScriptCommands = (() => {
         i++;
         continue;
       }
-      const not = words[i][0] === '!', name = words[i].replace(/^!/, ''), size = game === 'sb2' || game === 'sb3' && !TWO.test(name) && !(name.toLowerCase() in SIZES) && !/^-?\d+$/.test(words[i + 1] ?? '') ? 1 : SIZES[name.toLowerCase()] ?? 2;
+      const not = words[i][0] === '!', name = words[i].replace(/^!/, ''), size = game === 'sb2' ? 1 : SIZES[name.toLowerCase()] ?? 2;
       found.push({ not, size, words: [name, ...words.slice(i + 1, i + size)] });
       i += size;
     }
@@ -191,9 +201,14 @@ const ScriptCommands = (() => {
   function say(words, game) {
     const [first, second = '', third = ''] = words, name = first.toLowerCase(), titled = (list, value) => list[Number(value)] ?? value;
     if (game === 'bfbb' && name === 'result') return `the minigame result is ${second}`;
+    if (game === 'bfbb' && name === 'demo') return 'the game is a demo';
+    if (game === 'bfbb' && name === 'completed') return `the minigame ${second} is completed with the value ${third}`;
+    if (game === 'bfbb' && name === 'user') return `the saved player is ${second}`;
+    if (game === 'bfbb' && name === 'options') return `option ${second} is ${third}`;
+    if (game === 'bfbb' && name === 'condition') return `the minigame says yes to ${second}${third ? ` and ${third}` : ''}`;
     if (name === 'zero' || name === '0') return 'never';
     if (name === 'debug') return 'cheats are on';
-    if (game === 'sb2' || game === 'sb3' && words.length === 1 && !(name in SIZES)) {
+    if (game === 'sb2') {
       if (name === 'touching') return 'the player is there';
       if (/^c\d/i.test(first)) return `the scene ${first} has been visited`;
       if (/^s/i.test(first) && first !== first.toUpperCase()) return `the script ${first} has been run`;
@@ -207,15 +222,33 @@ const ScriptCommands = (() => {
     return known[name] ?? `the value ${first} is ${second}`;
   }
 
+  // Battle for Bikini Bottom reads one condition of up to three words and has no "and" or "or".
+  function single(text) {
+    const [first = '', ...values] = text.trim().split(/\s+/), name = first.replace(/^!/, '');
+    return { not: first[0] === '!', name, values, item: BFBB_CONDITIONS.find(item => item.name === name.toLowerCase()) };
+  }
+
+  function checkSingle(text) {
+    const { name, values, item } = single(text);
+    if (!name || name === '0' && !values.length) return '';
+    if (!item) return `"${name}" is not a condition the game knows, so it is never true.`;
+    if (item.args.some((arg, i) => !arg.optional && !values[i])) return `"${name}" needs another word after it.`;
+    return values.length > item.args.length ? `The game only reads the first condition, so "${values.slice(item.args.length).join(' ')}" does nothing.` : '';
+  }
+
   function explain(text, game) {
+    if (game === 'bfbb') {
+      const { not, name, values, item } = single(text);
+      if (text.trim() === '0') return 'Always true.';
+      return name && !checkSingle(text).endsWith('after it.') && item ? `True when ${not ? 'it is not the case that ' : ''}${say([name, ...values.slice(0, item?.args.length ?? 0)], game)}.` : '';
+    }
     const found = parts(text, game);
     return found.length ? `True when ${found.map(({ not, words }) => `${not ? 'it is not the case that ' : ''}${say(words, game)}`).join(game !== 'sd2' && / or /i.test(text) ? ', or ' : ', and ')}.` : '';
   }
 
   function checkCondition(text, game) {
-    if (game === 'bfbb') return '';
+    if (game === 'bfbb') return checkSingle(text);
     const found = parts(text, game);
-    if (game === 'sb3') return '';
     if (game === 'sb2') {
       const odd = found.find(({ words: [name] }) => !/^(touching|debug|zero|0|xxxx|s.+|i.+|c\dl\ds\d+|(\d{3})?[a-z]{3})$/i.test(name));
       return odd ? `"${odd.words[0]}" is not a condition the game knows.` : '';
@@ -226,24 +259,34 @@ const ScriptCommands = (() => {
     return '';
   }
 
+  // Nighty Nightmare and Avatar have levels and their own script language.
+  const inLevels = ScriptNighty.isGame;
   const lists = new Map(), builtins = new Map(), others = new Map(), names = new Map();
-  const SB3 = [...SD2, ...SB2.filter(({ name }) => !SD2.some(other => other.name === name))];
-  // Shared command descriptions for commands found in the PC game's SB3 scripts.
-  const BFBB_NAMES = new Set('caption startcaption transition setchar idle scene rotate walk walkgrid anim startanim startwalk sound anim2d if skipif hide show clothing script syncsound queuesound fade climb run movie unload loop'.split(' '));
+  const OLDER = [...SD2, ...SB2.filter(({ name }) => !SD2.some(other => other.name === name))];
+  // The commands that the script interpreter in sb3.exe compares with.
+  const BFBB_NAMES = new Set('caption startcaption transition setchar idle scene rotate walk walkgrid anim startanim startwalk sound anim2d if skipif hide show clothing script syncsound queuesound fade climb run movie unload loop exitif blending terrain block unblock control'.split(' '));
   const BFBB = [
-    ...SB3.filter(item => BFBB_NAMES.has(item.name)).map(item => item.name === 'clothing'
-      ? { ...item, args: item.args.map((arg, i) => i === 2 ? { ...arg, optional: true } : arg) } : item),
+    ...OLDER.filter(item => BFBB_NAMES.has(item.name) && !['rotate player', 'transition letterbox'].includes(item.literal)).map(item => {
+      if (item.name === 'clothing') return { ...item, about: 'Uses models\\people\\(character)\\(clothing)_model.', args: [item.args[0], word('Clothing')] };
+      if (['setchar', 'show', 'hide'].includes(item.name)) return { ...item, args: item.args.slice(0, 1) };
+      if (item.name === 'transition' && !item.literal) return { ...item, args: [pick('Curtain', ['close', 'Close'], ['open', 'Open'], ['closehalf', 'Close halfway'], ['openhalf', 'Open halfway'], ['black', 'Black'])] };
+      return item;
+    }),
     command('Picture', 'transition', 'Black bars', 'Shows letterbox bars.', [], 'transition letterbox'),
     command('Characters', 'moveto', 'Move to a position immediately', 'Places the character at the given coordinates.', [...PLACE, number('Height', '', true)]),
     command('Characters', 'newwalk', 'Set walking animation', 'Changes the walking animation.', [word('Animation')]),
     command('Characters', 'newrun', 'Set running animation', 'Changes the running animation.', [word('Animation')]),
     command('Characters', 'pauseanim', 'Pause an animation', 'Pauses the named animation.', [word('Animation')]),
-    command('Picture', 'scroll', 'Move the view', 'Moves the view by the given amount.', [number('Across', 0), number('Down', '', true)]),
-    command('Other', 'stop', 'Stop a named action', 'Stops the named action.', [word('Name')])
+    command('Picture', 'scroll', 'Move the view', 'Moves the view sideways and waits. A number below 0 moves it the other way.', [number('Across', 0)]),
+    command('Sound', 'stop', 'Stop a sound', 'Stops the sound with this name.', [word('Sound')]),
+    command('Minigames', 'function', 'Call a minigame function', 'What the numbers do depends on the minigame.', [number('First number', 0), number('Second number', '', true)]),
+    command('Settings', 'options', 'Change an option', 'Sets an option of the game to a value.', [number('Option', 1), number('Value', 1)]),
+    command('Settings', 'user', 'Choose a saved player', 'Chooses whose saved game is used.', [number('Saved player', 0)]),
+    command('Scene', 'exit', 'Exit the game', 'Starts the exit from the game.')
   ];
   function commands(game) {
     if (!lists.has(game)) {
-      const base = { sb2: SB2, sd2: SD2, sb3: SB3, bfbb: BFBB }[game] ?? SceneScript.COMMANDS.filter(item => SceneScript.allowed(item, game));
+      const base = { sb2: SB2, sd2: SD2, bfbb: BFBB }[game] ?? (inLevels(game) ? ScriptNighty.commandsOf(game) : null) ?? SceneScript.COMMANDS.filter(item => SceneScript.allowed(item, game));
       const sceneCommands = ['sb4', 'sb5', 'car', 'brt'].includes(game);
       const forms = base.map(item => {
         const args = item.args.map(arg => {
@@ -257,7 +300,8 @@ const ScriptCommands = (() => {
         return { ...item, args };
       });
       const blinkSwitch = { ...pick('Switch', ['', 'Default'], ['on', 'On'], ['off', 'Off'], ['1', 'On (1)'], ['0', 'Off (0)']), optional: true };
-      forms.push(command('Characters', 'blinking', 'Set blinking', 'Controls the character’s blinking.', [blinkSwitch]),
+      // Not in the EXE of sb2, sd2, bfbb, sb4 or car. The other games have not been checked.
+      if (['sb5', 'brt'].includes(game)) forms.push(command('Characters', 'blinking', 'Set blinking', 'Controls the character’s blinking.', [blinkSwitch]),
         command('Characters', 'blink', 'Blink', 'Makes the character blink.', [word('Value', 'word', true)]));
       if (sceneCommands) {
         for (const name of ['anim', 'anima']) {
@@ -298,12 +342,14 @@ const ScriptCommands = (() => {
   const ownSeparator = game => GAMES[game].tabs ? '\t' : ' ';
 
   function separatorOf(line, game) {
+    if (inLevels(game)) return ' ';
     const own = ownSeparator(game), other = own === '\t' ? ' ' : '\t', known = namesOf(game);
     if (!line.includes(other) || known.has(nameIn(line, own))) return own;
     return known.has(nameIn(line, other)) || !line.includes(own) && other === '\t' ? other : own;
   }
 
   function wordsOf(line, game) {
+    if (inLevels(game)) return line.split(/[ \t\r]+/).filter(Boolean);
     const separator = separatorOf(line, game), words = line.split(separator === '\t' ? /[\t\0]+/ : / +/).map(text => text.replace(/[\r\0]+$/, '').trim()).filter(text => text !== '');
     return GAMES[game].tabs && separator === ' ' && /^(if|skipif|exitif)$/i.test(words[0]) && words.length > 2 ? [words[0], words.slice(1).join(' ')] : words;
   }
@@ -352,6 +398,20 @@ const ScriptCommands = (() => {
 
   const meant = (name, game) => name.length < 4 ? undefined : [...namesOf(game)].find(other => near(name.toLowerCase(), other));
 
+  const restOf = item => item?.args.findIndex(({ rest }) => rest) ?? -1;
+
+  // In Nighty Nightmare and Avatar the last field of some commands is a command itself.
+  function folded(item, values) {
+    const at = restOf(item);
+    return at < 0 || values.length <= at ? values : [...values.slice(0, at), values.slice(at).join(' ')];
+  }
+
+  // The command that is run in the end, such as the one after "if".
+  function core(line, game) {
+    const step = read(line, game), at = restOf(step.item);
+    return at >= 0 && step.values[at] ? core(step.values[at], game) : step;
+  }
+
   const headOf = item => (item.literal || item.name).split(' ');
   const optionOf = option => Array.isArray(option) ? option : [option, option];
 
@@ -363,6 +423,9 @@ const ScriptCommands = (() => {
     return true;
   }
 
+  // In Nighty Nightmare and Avatar a variable or a word of the script can be used instead of a number.
+  const suits = (arg, value, game) => fits(arg, value) || inLevels(game) && Boolean(value) && (arg.kind === 'number' || /^param\d$/i.test(value));
+
   function closest(words, game) {
     const name = words[0].toLowerCase();
     let best = null;
@@ -370,7 +433,7 @@ const ScriptCommands = (() => {
       if (item.name.toLowerCase() !== name && headOf(item)[0] !== name) continue;
       const head = headOf(item);
       if (!head.every((part, i) => part === words[i]?.toLowerCase() || name === 'light' && i === 1)) continue;
-      const values = words.slice(head.length), exact = values.length <= item.args.length && item.args.every((arg, i) => fits(arg, values[i]));
+      const values = folded(item, words.slice(head.length)), exact = values.length <= item.args.length && item.args.every((arg, i) => suits(arg, values[i], game));
       const score = (exact ? 100 : 0) + head.length * 10 + item.args.filter(({ kind }) => kind === 'number' || kind === 'pick').length + (exact && item.args.some(({ prefix }) => prefix) ? 1 : 0);
       if (!best || score > best.score) best = { item, score, exact };
     }
@@ -380,11 +443,11 @@ const ScriptCommands = (() => {
   function match(line, game) {
     const words = wordsOf(line, game), name = words[0]?.toLowerCase();
     if (!name) return { words, item: null, exact: false };
-    if (/^\s*(\/\/|#|;|\*|--|')/.test(line)) return { words, item: null, exact: false, note: true };
+    if (inLevels(game) ? /^\s*[*/]/.test(line) : /^\s*(\/\/|#|;|\*|--|')/.test(line)) return { words, item: null, exact: false, note: true };
     const best = closest(words, game);
     if (best) return { words, item: best.item, exact: best.exact };
     if (namesOf(game).has(name)) return { words, item: commands(game).some(item => headOf(item)[0] === name) ? otherForm(name) : builtin(name, game), exact: false };
-    const foreign = Object.keys(GAMES).find(other => other !== game && other !== 'sb3' && closest(words, other));
+    const foreign = Object.keys(GAMES).find(other => other !== game && !inLevels(other) && closest(words, other));
     return foreign ? { words, item: closest(words, foreign).item, exact: false, foreign } : { words, item: null, exact: false };
   }
 
@@ -405,7 +468,7 @@ const ScriptCommands = (() => {
     const similar = (!item || item.learned) && meant(words[0], game);
     if (similar) return `The editor does not know "${words[0]}". Did you mean "${similar}"?`;
     if (loosely && (item?.learned || found.foreign && found.item === item)) return '';
-    if (!item || item.learned) return game === 'sd2' || game === 'sb3' ? `"${words[0]}" is not a command the editor knows. The game may run it like an action in a scene.` : `"${words[0]}" is not a command the game knows, so it does nothing.`;
+    if (!item || item.learned) return ['sd2', 'bfbb'].includes(game) ? `"${words[0]}" is not a command the editor knows. The game may run it like an action in a scene.` : `"${words[0]}" is not a command the game knows, so it does nothing.`;
     if (found.foreign && found.item === item) return `This is a command of ${GAMES[found.foreign].title}. The game chosen in "Commands of" does not know it.`;
     if (item.odd) return 'The editor does not know this way of using the command.';
     if (loose(line, game)) return limits.tabs ? 'The game needs tabs between the words of this line, not spaces.' : 'The game needs spaces between the words of this line, not tabs.';
@@ -413,16 +476,18 @@ const ScriptCommands = (() => {
     if (line.length > limits.line) return `This line is too long. The game reads ${limits.line} characters at most.`;
     const long = words.find(text => text.length > limits.word);
     if (long) return `"${long}" is too long. The limit is ${limits.word} characters.`;
-    if (!limits.tabs && /,(\s|$)/.test(line)) return 'Write one command on each line. Commas only work between commands inside a scene.';
-    const values = words.slice(headOf(item).length), room = limits.tabs ? 4 : 5;
+    if (!limits.tabs && !inLevels(game) && /,(\s|$)/.test(line)) return 'Write one command on each line. Commas only work between commands inside a scene.';
+    const values = folded(item, words.slice(headOf(item).length)), room = inLevels(game) ? Infinity : limits.tabs ? 4 : 5;
     const empty = item.args.find((arg, i) => !arg.optional && !values[i]);
     if (empty) return `Fill in "${empty.name}".`;
-    const wrong = item.args.findIndex((arg, i) => !fits(arg, values[i]));
+    const wrong = item.args.findIndex((arg, i) => !suits(arg, values[i], game));
     if (wrong >= 0) return `The game may not understand "${values[wrong]}" as "${item.args[wrong].name}".`;
     const asked = item.args.findIndex(({ kind }) => kind === 'condition'), doubt = asked >= 0 && checkCondition(values[asked], game);
     if (doubt) return doubt;
     if (words.length > room) return `The game only reads the first ${room} words of a line.`;
     if (values.length > item.args.length) return 'There are more words here than the game uses for this command.';
+    if (restOf(item) >= 0 && values[restOf(item)]) return problem(values[restOf(item)], game, scripts, self, undefined, loosely);
+    if (name === 'script' && inLevels(game)) return /^param\d$/i.test(values[0]) || !scripts.length || scripts.some(name => name.toLowerCase() === values[0].toLowerCase()) ? '' : `This level has no script called "${values[0]}", and there is none in CMN\\SCR.`;
     if (name === 'script') {
       const target = values[0].toLowerCase();
       if (!limits.tabs && target === self.toLowerCase()) return 'This script runs itself, and the game would never get to the end of it.';
@@ -438,7 +503,7 @@ const ScriptCommands = (() => {
 
   function read(line, game, used) {
     const { words, item: found, note } = match(line, game), item = used ?? found, separator = separatorOf(line, game), size = item ? headOf(item).length : 0;
-    return { line, item, note, separator, blank: !words.length, head: words.slice(0, size), values: used ? line.split(separator).slice(size) : words.slice(size) };
+    return { line, item, note, separator, blank: !words.length, head: words.slice(0, size), values: folded(item, used && !inLevels(game) ? line.split(separator).slice(size) : words.slice(size)) };
   }
 
   function gap({ item, values }) {
@@ -458,7 +523,26 @@ const ScriptCommands = (() => {
     return steps.findIndex(({ blank }, i) => !blank && !reached.has(i));
   }
 
+  // The small files next to models say which pictures the game swaps when a character blinks.
+  const isBlinkFile = name => /_(blink|talk)\d*$/i.test(name);
+  const BLINKS = Object.fromEntries([
+    command('Blinking', 'replace', 'Picture to replace', 'The picture of the model that changes. A part of its name is enough.', [word('Picture')]),
+    command('Blinking', 'name', 'Pictures to show', 'The start of the names of the pictures inside the model. The game adds 01, 02 and so on.', [word('Name')]),
+    command('Blinking', 'frames', 'Number of pictures', 'How many pictures there are.', [number('Pictures', 2)]),
+    command('Blinking', 'speed', 'Speed', 'How many seconds each picture is shown.', [number('Seconds', 0.25)]),
+    command('Blinking', 'blink', 'Blink', 'The game skips this line.')
+  ].map(item => [item.name, item]));
+
+  function analyseBlinks(lines, game) {
+    return lines.map(line => {
+      const step = read(line, game), [name = '', ...values] = line.trim().split(/\s+/), item = BLINKS[name.toLowerCase()];
+      const warning = step.blank ? '' : !item ? `The game does not know "${name}" in a file like this.` : item.args.length && !values[0] ? `Fill in "${item.args[0].name}".` : '';
+      return { ...step, ...item && { item, head: [name], values }, actor: '', depth: 0, warning };
+    });
+  }
+
   function analyse(lines, game, scripts, self, { hintOf = () => undefined, loosely = false } = {}) {
+    if (isBlinkFile(self ?? '')) return analyseBlinks(lines, game);
     const script = looksLikeScript(lines, game);
     const steps = lines.map(line => {
       const step = read(line, game, hintOf(line)), words = wordsOf(line, game);
@@ -485,10 +569,12 @@ const ScriptCommands = (() => {
     return steps;
   }
 
-  function summary({ line, item, values, note }) {
+  function summary({ line, item, values, note }, game) {
     if (note) return `Note: ${line.trim()}`;
     if (!item) return `Not a command: ${line.trim().replace(/\t+/g, ' ')}`;
+    if (item.name === 'if' && inLevels(game)) return `If ${values[0] ?? '?'} ${(ScriptNighty.CONDITIONS.find(([key]) => key === values[1]?.toLowerCase())?.[1] ?? values[1] ?? '?')} ${values[2] ?? '?'}: ${values[3] ? summary(read(values[3], game), game) : 'nothing'}`;
     const shown = values.map((value, i) => {
+      if (item.args[i]?.rest) return value && summary(read(value, game), game);
       const option = item.args[i]?.kind === 'pick' && value && item.args[i].options.map(optionOf).find(([key]) => key.toLowerCase() === value.toLowerCase());
       return option ? option[1] : value;
     }).filter(Boolean);
@@ -504,7 +590,7 @@ const ScriptCommands = (() => {
 
   function guess(lines, candidates, preferred) {
     const pickBest = games => games.map(game => [game, rate(lines, game) + (game === preferred ? 0.5 : 0)]).reduce((best, next) => next[1] > best[1] ? next : best);
-    const [likely, score] = pickBest(candidates), filled = lines.filter(line => line.trim()).length, rest = Object.keys(GAMES).filter(game => game !== 'sb3' && !candidates.includes(game));
+    const [likely, score] = pickBest(candidates), filled = lines.filter(line => line.trim()).length, rest = Object.keys(GAMES).filter(game => !inLevels(game) && !candidates.includes(game));
     if (!rest.length || score >= filled * 0.6) return likely;
     const [other, most] = pickBest(rest);
     return most > score + 1.5 ? other : likely;
@@ -517,5 +603,5 @@ const ScriptCommands = (() => {
 
   const skipped = (item, game) => ({ if: 1, skipif: game === 'sb2' ? 2 : 1 })[GAMES[game].tabs ? item?.name : ''] ?? 0;
 
-  return { GAMES, commands, match, repair, looksLikeScript, separatorOf, build, first, start, problem, guess, skipped, analyse, read, summary, explain, conditions: game => CONDITIONS[game] ?? (game === 'bfbb' ? BFBB_CONDITIONS : game === 'sb3' ? [...CONDITIONS.sd2, ...CONDITIONS.sb2.filter(({ name }) => !CONDITIONS.sd2.some(other => other.name === name))] : []), wordsOf, headOf, optionOf };
+  return { GAMES, commands, match, repair, looksLikeScript, isBlinkFile, separatorOf, build, first, start, problem, guess, skipped, analyse, read, core, summary, explain, conditions: game => CONDITIONS[game] ?? (game === 'bfbb' ? BFBB_CONDITIONS : []), wordsOf, headOf, optionOf };
 })();

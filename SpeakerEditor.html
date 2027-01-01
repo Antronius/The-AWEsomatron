@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Speaker Editor</title>
+  <link rel="stylesheet" href="Styles.css">
+  <link rel="stylesheet" href="SceneEditorsBase.css">
+  <link rel="stylesheet" href="SceneEditorsShared.css">
+  <link rel="stylesheet" href="SidebarLists.css">
+  <link rel="stylesheet" href="SpeakerEditor.css">
+</head>
+<body>
+  <h1>Speaker Editor</h1>
+  <a href="Editor.html">Back to the AWEsomatron</a>
+  <main>
+    <aside>
+      <button type="button" id="refresh" title="Look for new and changed files in the mod folder">Refresh</button>
+      <button type="button" id="reload">Reload from disk</button>
+      <div class="sidebarFilter"><input type="search" id="fileFilter" placeholder="Search games" aria-label="Search games"><button type="button" data-clear-sidebar="fileFilter" aria-label="Clear game search">Clear</button></div>
+      <small id="fileCount" aria-live="polite"></small>
+      <select id="files" size="12" autocomplete="off" aria-label="Games"></select>
+    </aside>
+    <section>
+      <strong id="filename"></strong>
+      <div class="tools">
+        <button type="button" id="save" title="Ctrl+S">Save</button>
+        <button type="button" id="undo" title="Ctrl+Z">Undo</button>
+        <button type="button" id="redo" title="Ctrl+Y">Redo</button>
+        <button type="button" id="export">Export</button>
+        <button type="button" id="original" hidden>Put back the original</button>
+      </div>
+      <p id="about"></p>
+      <div class="panel" id="listBox" hidden>
+        <form class="tools" id="addForm">
+          <label>Name <input type="text" id="newName" list="names" maxlength="31" autocomplete="off" spellcheck="false"></label>
+          <datalist id="names"></datalist>
+          <button type="submit" id="add">Add speaker</button>
+          <label>Background <input type="color" id="back" value="#305878"></label>
+        </form>
+        <div id="speakers"></div>
+      </div>
+      <div class="panel" id="othersBox" hidden>
+        <strong>In the dialogue, without a colour of their own</strong>
+        <p>Click a name to add it.</p>
+        <div class="tools" id="others"></div>
+      </div>
+    </section>
+  </main>
+  <p id="status" role="status"></p>
+
+  <script src="GameFolder.js"></script>
+  <script src="LevelFiles.js"></script>
+  <script src="InfoProgram.js"></script>
+  <script src="SpeakerProgram.js"></script>
+  <script src="SidebarLists.js"></script>
+  <script src="SpeakerEditor.js"></script>
+</body>
+</html>

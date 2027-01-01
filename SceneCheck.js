@@ -19,7 +19,7 @@ const SceneCheck = (() => {
   }
 
   function minigames(scene, all) {
-    const uses = name => all.find(({ mode, text }) => mode === 'script' && text.split(',').some(part => new RegExp(`^${name}\\s+(start|load)\\b`, 'i').test(part.trim())));
+    const uses = name => all.find(({ mode, text }) => mode === 'script' && SceneScript.follow(text, scene).some(({ part, here }) => here === scene && new RegExp(`^${name}\\s+(start|load)\\b`, 'i').test(part)));
     const count = (name, tag) => scene.elements.filter(element => element.file && contains(element.file, name) && (!tag || element.tag === tag)).length;
     const problems = [];
     const need = (element, name, amount, result, tag) => {
@@ -49,6 +49,14 @@ const SceneCheck = (() => {
       if (!count(`glow${number}`) && !count(`glow0${number}`)) problems.push({ element: cave.element, text: `Cave game: door ${number} has no glow. Add a 2D animation with "glow${number}" in the file name.` });
     });
     return problems;
+  }
+
+  // The game shows the first text that fits, so a word alone hides the ones for a certain thing below it.
+  function hiddenLabels(scene) {
+    return scene.elements.filter(({ tag, labels }) => tag === 'INVI' && labels).flatMap(element => element.labels.flatMap(({ when }, i) => {
+      const [word, target] = when.trim().toLowerCase().split(/\s+/);
+      return target && element.labels.slice(0, i).some(other => other.when.trim().toLowerCase() === word) ? [{ element, text: `The text for "${when.trim()}" never shows, because "${word}" is above it. Put "${word}" last.` }] : [];
+    }));
   }
 
   const LOOKUPS = {
@@ -111,6 +119,7 @@ const SceneCheck = (() => {
     if (!helper && !contains(scene.elements.find(({ tag }) => tag === 'SCEN')?.path ?? '', outside)) problems.push({ element: first, text: `The path inside the scene says "${inside}" but the file is called "${outside}". The "scene" command uses the path inside, so "scene ${outside}" does not find it.` });
     if (carried) problems.push(...inventory(scene));
     else if (scene.game === 'sb4') problems.push(...minigames(scene, all));
+    if (scene.game === 'sb4') problems.push(...hiddenLabels(scene));
     if (scene.elements.length > 1000) problems.push({ element: first, text: 'The game stops loading after about 1000 elements.' });
     if (scene.game === 'car') {
       const { warning } = room(scene);

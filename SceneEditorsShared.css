@@ -46,6 +46,12 @@ main > aside #files {
 #filePreview[hidden] { display: none; }
 
 #cell:empty { display: none; }
+#arrange { gap: 6px 18px; }
+#arrange[hidden], #arrange [hidden] { display: none; }
+#arrange select { width: auto; max-width: 100%; padding: 5px; }
+#arrange input { width: 64px; padding: 4px; }
+#repeatLine, #repeatWays, #arrangeLine { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+#fields .groupHint { padding: 6px 8px; border: 1px solid rgb(90, 130, 160); border-radius: 6px; }
 #viewMode { padding: 7px; }
 #restore { align-self: start; }
 #restore[hidden] { display: none; }
@@ -82,4 +88,7 @@ dialog input, dialog select { width: 100%; margin-bottom: 8px; }
 #replacePreview { max-height: 20vh; overflow: auto; margin: 6px 0; }
 #files option { padding: 3px; }
 .entry > .warning, .entry > .speech { margin-left: 0; }
+.recipeTitle { display: flex; justify-content: space-between; align-items: center; }
+.recipeTitle button { width: auto; margin: 0; }
+.recipeTitle button[hidden] { display: none; }
 

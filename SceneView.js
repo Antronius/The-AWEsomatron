@@ -155,7 +155,7 @@ const SceneView = (() => {
   function visible() {
     const cam = camera(), list = host.scene().elements.map((element, i) => ({ element, i, layer: layerOf(element) }))
       .filter(({ element }) => !hidden.has(element))
-      .filter(({ element, layer }) => layer && (shown[layer] || element === host.selected()))
+      .filter(({ element, layer }) => layer && (shown[layer] || element === marked()))
       .filter(({ element, layer }) => view === 'game' || layer === 'models')
       .filter(({ element }) => element.tag !== 'LITE' || element.type !== 3)
       .sort((a, b) => (a.element.order || a.element.z) - (b.element.order || b.element.z) || a.i - b.i)
@@ -235,8 +235,8 @@ const SceneView = (() => {
         : SceneMeshes.draw(SceneAnimation.posed(SceneMeshes.model(spot.file), element), transform, point => project(cam, point), points => clip(cam, points), g, !cam.ortho, true, element);
       if (box) {
         meshBounds.set(element, box);
-        if (shown.bones && element === host.selected()) SceneMeshes.drawSkeleton(spot.file, transform, point => project(cam, point), g, element);
-        if (shown.names || element === host.selected()) label(baseName(spot.file).replace(/_model$/i, ''), box.x + box.w / 2, Math.max(14, box.y - 6), rgb(element.tag, 1));
+        if (shown.bones && element === marked()) SceneMeshes.drawSkeleton(spot.file, transform, point => project(cam, point), g, element);
+        if (shown.names || element === marked()) label(baseName(spot.file).replace(/_model$/i, ''), box.x + box.w / 2, Math.max(14, box.y - 6), rgb(element.tag, 1));
         return;
       }
     }
@@ -256,7 +256,7 @@ const SceneView = (() => {
       g.fillStyle = rgb(element.tag, 0.8);
       g.fill();
     }
-    if (shown.names || element === host.selected()) label(name, shape.x + shape.w / 2, shape.y + shape.h > 0 ? Math.max(14, shape.y - 6) : shape.y - 6, rgb(element.tag, 1));
+    if (shown.names || element === marked()) label(name, shape.x + shape.w / 2, shape.y + shape.h > 0 ? Math.max(14, shape.y - 6) : shape.y - 6, rgb(element.tag, 1));
   }
 
   function line(cam, from, to, color, width = 1) {
@@ -421,6 +421,11 @@ const SceneView = (() => {
     });
   }
 
+  // The selected element, except in a picture that is saved.
+  let isPicture = false;
+  const marked = () => isPicture ? null : host.selected();
+  const alsoMarked = () => isPicture ? [] : host.selection().slice(1);
+
   function draw() {
     queued = false;
     meshBounds = new WeakMap();
@@ -437,8 +442,35 @@ const SceneView = (() => {
       else if (flat(element)) drawFlat(element);
       else drawModel(element, cam);
     });
-    drawWalks(host.selected(), cam);
-    if (!hidden.has(host.selected())) drawSelection(host.selected(), cam);
+    drawWalks(marked(), cam);
+    drawOthers(cam);
+    if (!hidden.has(marked())) drawSelection(marked(), cam);
+  }
+
+  // The box around the other selected elements, and the one that is dragged to select more.
+  function drawOthers(cam) {
+    g.lineWidth = 2;
+    g.strokeStyle = 'rgb(120 200 255)';
+    for (const element of alsoMarked()) {
+      const box = !hidden.has(element) && (view === 'game' || !flat(element)) && boundsOf(element, cam);
+      if (box) g.strokeRect(box.x, box.y, box.w, box.h);
+    }
+    if (drag?.mode !== 'box' || !drag.moved) return;
+    g.setLineDash([6, 4]);
+    g.strokeStyle = 'white';
+    g.strokeRect(drag.from.x, drag.from.y, drag.now.x - drag.from.x, drag.now.y - drag.from.y);
+    g.setLineDash([]);
+  }
+
+  function picture() {
+    isPicture = true;
+    try {
+      draw();
+      return new Promise(resolve => canvas.toBlob(resolve));
+    } finally {
+      isPicture = false;
+      refresh();
+    }
   }
 
   function refresh() {
@@ -613,9 +645,13 @@ const SceneView = (() => {
       drag = { mode: 'model', target: point.point, start: { ...point.point }, from: point.at, offset: { x: point.at.x - from.x, y: point.at.y - from.y } };
       return;
     }
+    if (event.ctrlKey || event.metaKey) {
+      drag = { mode: 'box', from, now: from, press: from, found: hits(from.x, from.y).find(canJoin) };
+      return;
+    }
     const grip = gizmo(current, camera()).find(near);
     if (grip) {
-      drag = { mode: grip.axis === 'turn' ? 'turn' : 'axis', grip, target: current, start: { ...current }, from, foot: footOf(current) };
+      drag = { mode: grip.axis === 'turn' ? 'turn' : 'axis', grip, target: current, start: { ...current }, from, foot: footOf(current), rest: restOf(current) };
       return;
     }
     const handle = handles(current).find(near);
@@ -623,13 +659,13 @@ const SceneView = (() => {
       drag = { mode: 'handle', target: current, handle };
       return;
     }
-    const found = hits(from.x, from.y), kept = found.includes(current);
-    const target = kept ? current : found[0];
+    const found = hits(from.x, from.y), chosen = host.selection(), kept = found.includes(current);
+    const target = kept ? current : found.find(element => chosen.includes(element)) ?? found[0];
     if (!target) return;
-    if (!kept) host.select(target);
+    if (!chosen.includes(target)) host.select(target);
     const fixed = target.locked || isBackground(target) || carried() && ['INVI', '2DAN'].includes(target.tag);
     const cam = camera(), foot = flat(target) || !cam ? null : project(cam, [target.x, target.y, target.z]);
-    drag = { mode: fixed ? 'none' : flat(target) ? 'flat' : 'model', target, start: { ...target }, from: foot ?? from, offset: foot ? { x: foot.x - from.x, y: foot.y - from.y } : { x: 0, y: 0 }, foot: flat(target) ? null : footOf(target), press: from, next: kept ? found[(found.indexOf(current) + 1) % found.length] : null };
+    drag = { mode: fixed ? 'none' : flat(target) ? 'flat' : 'model', target, start: { ...target }, from: foot ?? from, offset: foot ? { x: foot.x - from.x, y: foot.y - from.y } : { x: 0, y: 0 }, foot: flat(target) ? null : footOf(target), press: from, rest: restOf(target), next: chosen.length > 1 && chosen.includes(target) ? target : kept ? found[(found.indexOf(current) + 1) % found.length] : null };
   }
 
   function squareAt(at) {
@@ -637,6 +673,95 @@ const SceneView = (() => {
     if (!spot) return null;
     const col = Math.floor(spot[0] / c.cell) + c.gridSize / 2, row = c.gridSize / 2 - 1 - Math.floor(spot[2] / c.cell);
     return col >= 0 && row >= 0 && col < c.gridSize && row < c.gridSize ? { col, row, blocked: c.grid[col * c.gridSize + row] === 1 } : null;
+  }
+
+  // What can be selected together with others.
+  const canJoin = element => Boolean(layerOf(element)) && !isBackground(element) && !carried();
+  const isLoose = element => canJoin(element) && !element.locked;
+
+  // Moves an element by whole steps of its own place, without looking at the view.
+  function shift(element, { x = 0, y = 0, z = 0 }) {
+    if (!isLoose(element)) return;
+    const start = { ...element };
+    if (flat(element)) {
+      const [dx, dy] = [Math.round(x), Math.round(y)];
+      Object.assign(element, { x: start.x + dx, y: start.y + dy });
+      return shiftArea(element, start, dx, dy);
+    }
+    const from = footOf(element);
+    Object.assign(element, { x: start.x + x, y: start.y + y, z: start.z + z });
+    const to = footOf(element);
+    if (from && to) shiftArea(element, start, to.x - from.x, to.y - from.y);
+  }
+
+  // The other selected elements while one of them is dragged.
+  const restOf = target => host.selection().includes(target) ? host.selection().filter(element => element !== target && isLoose(element) && !hidden.has(element)).map(element => ({ element, start: { ...element }, foot: flat(element) ? null : footOf(element) })) : [];
+
+  // Moves them as far as the dragged one. Something on the screen goes as far as a cube seems to go in the game camera, and the other way around.
+  function moveRest({ target, start, foot, rest, mode }) {
+    if (!rest?.length) return;
+    if (mode === 'turn') return rest.forEach(({ element, start: old }) => { if (old.heading !== undefined && !flat(element)) element.heading = full(old.heading + target.heading - start.heading); });
+    const isScreen = flat(target), now = isScreen ? null : footOf(target), dx = isScreen ? target.x - start.x : now && foot ? now.x - foot.x : 0, dy = isScreen ? target.y - start.y : now && foot ? now.y - foot.y : 0;
+    for (const { element, start: old, foot: oldFoot } of rest) {
+      if (flat(element)) {
+        Object.assign(element, { x: old.x + Math.round(dx), y: old.y + Math.round(dy) });
+        shiftArea(element, old, dx, dy);
+        continue;
+      }
+      if (isScreen) {
+        if (!oldFoot || !moveIn3D(element, old, oldFoot, { x: oldFoot.x + dx, y: oldFoot.y + dy }, false)) continue;
+      } else ['x', 'y', 'z'].forEach(key => {
+        const by = (target[key] ?? start[key]) - start[key];
+        if (by) element[key] = old[key] + by;
+        else if (drag.changed) element[key] = old[key];
+      });
+      const newFoot = oldFoot && footOf(element);
+      if (newFoot) shiftArea(element, old, newFoot.x - oldFoot.x, newFoot.y - oldFoot.y);
+    }
+  }
+
+  const snapTo = value => {
+    const step = host.snap();
+    return step ? Math.round(value / step) * step : value;
+  };
+
+  const snapPlace = (target, start) => { ['x', 'y', 'z'].forEach(key => { if (target[key] !== start[key]) target[key] = snapTo(target[key]); }); };
+
+  function selectBox({ from, now }) {
+    const [x1, x2] = [from.x, now.x].sort((a, b) => a - b), [y1, y2] = [from.y, now.y].sort((a, b) => a - b), cam = camera(), found = visible().filter(element => {
+      const box = canJoin(element) && boundsOf(element, cam);
+      return box && box.x >= x1 && box.y >= y1 && box.x + box.w <= x2 && box.y + box.h <= y2;
+    });
+    if (!found.length) return host.status('Nothing is completely inside the box.');
+    host.select(found[0], found.slice(1));
+    host.status(`Selected ${found.length === 1 ? 'one tag' : `${found.length} tags`}`);
+  }
+
+  // The selected elements for the row that lines them up: what is on the screen, and the cubes.
+  function kindsOf(elements) {
+    const loose = elements.filter(isLoose), even = 'The same space between them, ';
+    const place = element => {
+      const { x, y, w, h } = boundsOf(element);
+      return { item: element, places: { x: [x, x + w], y: [y, y + h] } };
+    };
+    return [
+      { items: loose.filter(flat).map(place), axes: [
+        { key: 'x', names: { low: 'Left sides', middle: 'Middles, left / right', high: 'Right sides', even: `${even}left / right` } },
+        { key: 'y', names: { low: 'Top sides', middle: 'Middles, up / down', high: 'Bottom sides', even: `${even}up / down` } }
+      ] },
+      { items: loose.filter(element => !flat(element)).map(element => ({ item: element, places: { x: [element.x, element.x], y: [element.y, element.y], z: [element.z, element.z] } })), axes: [
+        { key: 'x', names: { first: 'Cubes: same place left / right', even: 'Cubes: same space, left / right' } },
+        { key: 'z', names: { first: 'Cubes: same place far / near', even: 'Cubes: same space, far / near' } },
+        { key: 'y', names: { first: 'Cubes: same height', even: 'Cubes: same space, up / down' } }
+      ] }
+    ];
+  }
+
+  // What a row of copies can move in. Things on the screen and cubes have different places, so they cannot be in one row.
+  function waysOf(elements) {
+    if (!elements.length || !elements.every(isLoose)) return null;
+    if (elements.every(flat)) return [{ key: 'x', name: 'Right', step: 50 }, { key: 'y', name: 'Down', step: 0 }];
+    return elements.some(flat) ? null : [{ key: 'x', name: 'Left / right', step: 100 }, { key: 'y', name: 'Up / down', step: 0 }, { key: 'z', name: 'Far / near', step: 0 }];
   }
 
   function pickSquare(action) {
@@ -674,6 +799,11 @@ const SceneView = (() => {
     if (!drag) return showCell(mouse(event));
     const at = mouse(event), { target, start } = drag;
     if (drag.mode === 'look') return look(at);
+    if (drag.mode === 'box') {
+      drag.now = at;
+      drag.moved ||= Math.hypot(at.x - drag.press.x, at.y - drag.press.y) >= 4;
+      return refresh();
+    }
     if (!drag.moved && drag.press && Math.hypot(at.x - drag.press.x, at.y - drag.press.y) < 4) return;
     drag.moved = true;
     if (drag.mode === 'none') return;
@@ -682,7 +812,7 @@ const SceneView = (() => {
       target[h] = Math.round(h === 'left' ? Math.min(at.x, target.right - 4) : Math.max(at.x, target.left + 4));
       target[v] = Math.round(v === 'top' ? Math.min(at.y, target.bottom - 4) : Math.max(at.y, target.top + 4));
     } else if (drag.mode === 'flat') {
-      const dx = Math.round(at.x - drag.from.x), dy = Math.round(at.y - drag.from.y);
+      const dx = snapTo(start.x + Math.round(at.x - drag.from.x)) - start.x, dy = snapTo(start.y + Math.round(at.y - drag.from.y)) - start.y;
       target.x = start.x + dx;
       target.y = start.y + dy;
       shiftArea(target, start, dx, dy);
@@ -690,20 +820,36 @@ const SceneView = (() => {
       turn(target, start, drag.grip, drag.from, at, event.shiftKey);
     } else if (drag.mode === 'axis') {
       moveOnAxis(target, start, drag.grip, drag.from, at);
+      snapPlace(target, start);
       const foot = drag.foot && footOf(target);
       if (foot) shiftArea(target, start, foot.x - drag.foot.x, foot.y - drag.foot.y);
     } else {
       const to = { x: at.x + drag.offset.x, y: at.y + drag.offset.y };
       if (!moveIn3D(target, start, drag.from, to, event.shiftKey)) return;
+      snapPlace(target, start);
       const foot = drag.foot && footOf(target);
       if (foot) shiftArea(target, start, foot.x - drag.foot.x, foot.y - drag.foot.y);
     }
+    moveRest(drag);
+    drag.changed = true;
     host.moved();
   }
 
-  function release() {
-    if (drag && !drag.moved && drag.next && drag.next !== drag.target) host.select(drag.next);
+  // Lets go of what is dragged. True when that has already changed something.
+  function drop() {
+    const moved = Boolean(drag?.changed);
     drag = null;
+    return moved;
+  }
+
+  function release() {
+    const last = drag;
+    drag = null;
+    if (last?.mode === 'box') {
+      if (last.moved) selectBox(last);
+      else if (last.found) host.select(...(([first, ...more]) => [first, more])(host.toggled(last.found)));
+      refresh();
+    } else if (last && !last.moved && last.next && (last.next !== last.target || host.selection().length > 1)) host.select(last.next);
   }
 
   const placedFreely = element => !carried() || !['INVI', '2DAN'].includes(element.tag);
@@ -737,5 +883,5 @@ const SceneView = (() => {
     canvas.addEventListener('pointercancel', () => { drag = null; });
   }
 
-  return { init, refresh, nudge, setView, pickSquare, picking: () => Boolean(picking), hide, isHidden: element => hidden.has(element), keepHidden, showAll: () => { hidden = new WeakSet(); refresh(); }, useAsCamera, center, face, rotate, viewing: () => view, VIEWS, inventorySlot: SLOT, dragging: () => Boolean(drag), boundsOf, fitOf, baseName, isBackground, LAYERS, shown };
+  return { canJoin, shift, kindsOf, waysOf, isFlat: flat, init, refresh, picture, drop, nudge, setView, pickSquare, picking: () => Boolean(picking), hide, isHidden: element => hidden.has(element), keepHidden, showAll: () => { hidden = new WeakSet(); refresh(); }, useAsCamera, center, face, rotate, viewing: () => view, VIEWS, inventorySlot: SLOT, dragging: () => Boolean(drag), boundsOf, fitOf, baseName, isBackground, LAYERS, shown };
 })();

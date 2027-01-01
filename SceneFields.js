@@ -159,26 +159,37 @@ const SceneFields = (() => {
     })];
     if (!kind) return [input];
     if (kind === 'graphic') input.onchange = () => host.imageChosen();
-    const play = kind === 'sound' ? [button('Play', () => host.play(input.value))] : [];
+    const play = kind === 'sound' ? [button('Play', () => host.play(input.value))] : [], edit = button('Edit', () => window.open(GameFolder.editorFor(SceneImages.pathOf(input.value))));
+    const showEdit = () => {
+      const path = input.value && SceneImages.pathOf(input.value);
+      edit.hidden = !GameFolder.editorFor(path);
+      edit.title = path ? `Opens ${path} in a new tab` : '';
+    };
+    input.addEventListener('input', showEdit);
+    showEdit();
     return [input, ...play, button('Choose', async () => {
       const path = await host.chooseFile(kind, input.value);
       if (!path) return;
       if (path.length >= size) return host.status(`That path is too long. The limit is ${size - 1} characters.`);
       input.value = target[key] = path;
       host.changed(true);
+      showEdit();
       if (kind === 'graphic') host.imageChosen();
-    })];
+    }), edit];
   }
 
   function text(target, key, name, options = {}) {
     if (!(key in target)) return null;
     const controls = words(target, key, options), line = row(name, ...controls);
+    if (controls.length > 3) line.querySelector('.control').classList.add('wide');
     if (!options.mode) return line;
     const warning = make('small', { className: 'warning' }), input = controls[0];
     const speech = make('small', { className: 'speech' });
     let exit = null;
     const go = options.mode === 'script' ? button('Go to scene', () => host.openNamed(exit)) : null;
-    if (go) line.querySelector('.control').append(go);
+    let script = null;
+    const goScript = go ? button('Open script', () => window.open(`ScriptEditor.html${GameFolder.linkTo(script)}`)) : null;
+    if (go) line.querySelector('.control').append(go, goScript);
     if (go && !options.still && !SceneWorld.isInventoryScene(host.scene()) && host.scene().elements.some(({ grid }) => grid)) {
       const pick = button('Pick a square', () => host.pickSquare((col, row) => {
         const value = `${input.value.trim() ? `${input.value.trim().replace(/,$/, '')}, ` : ''}walk ${col} ${row}`;
@@ -195,6 +206,10 @@ const SceneFields = (() => {
         exit = host.findNamed(SceneScript.destination(input.value, host.scene()));
         go.hidden = !exit;
         go.title = exit ? `Opens ${exit.path}` : '';
+        const [, called] = input.value.match(/(?:^|,)\s*script\s+([^\s,]+)/i) ?? [];
+        script = called ? SceneWorld.scriptPath(called) : null;
+        goScript.hidden = !script;
+        goScript.title = script ? `Opens ${script} in a new tab` : '';
       }
       warning.textContent = SceneScript.check(options.mode, input.value, host.scene());
       speech.textContent = options.mode === 'script' ? [SceneScript.preview(input.value, host.scene()), SceneScript.routes(input.value, host.scene())].filter(Boolean).join('\n') : '';
@@ -444,7 +459,7 @@ const SceneFields = (() => {
   const usesItem = entry => /(^|[,|])\s*use(\s+[^,|]*)?(?=[,|]|$)/i.test(entry.when) && !isWrong(entry);
   const answersWrong = e => e.tag === 'INVI' && Boolean(e.scripts) && host.scene().game !== 'car';
   const takesItems = e => host.scene().game !== 'car' && Boolean(e.scripts && e.labels) && (!SceneWorld.isInventoryScene(host.scene()) && e.tag !== 'INVI' || e.scripts.some(usesItem));
-  const combineNote = () => note(`Items can only be combined with each other in pairs that are built into the EXE: ${SceneCombine.summary(host.scene().game) || SceneScript.COMBINE[host.scene().game]}. Change them with the Combinations button.`);
+  const combineNote = () => note(`Items can only be combined with each other in the pairs that are in the EXE: ${SceneCombine.summary(host.scene().game) || SceneScript.COMBINE[host.scene().game]}. Change them or add new ones with the Combinations button.`);
 
   function wrongSection(e) {
     if (!answersWrong(e)) return null;

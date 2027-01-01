@@ -2,7 +2,7 @@ const SceneWorld = (() => {
   const RECORD = 258;
   const latin = new TextDecoder('windows-1252');
   const ROOM = /(?:^|[\\/])([^\\/]+)[\\/]\1(\d\d)\.car$/i;
-  let dialogue = new Map(), scripts = [], locations = [], questions = [], rooms = new Map(), inventories = new Map();
+  let dialogue = new Map(), scripts = [], scriptPaths = [], locations = [], questions = [], rooms = new Map(), inventories = new Map();
 
   const fileName = path => path.split(/[\\/]/).pop().replace(/\.[^.]+$/, '');
   const contains = (text, part) => text.toLowerCase().includes(part.toLowerCase());
@@ -99,6 +99,7 @@ const SceneWorld = (() => {
     dialogue = talk;
     questions = [...asked].sort(([a], [b]) => a.localeCompare(b));
     locations = places.sort((a, b) => a.name.localeCompare(b.name));
+    scriptPaths = files.filter(({ kind }) => kind === 'script').map(({ path }) => path);
     scripts = [...new Set(files.filter(({ kind }) => kind === 'script').map(({ path }) => fileName(path)))].sort();
   }
 
@@ -145,6 +146,8 @@ const SceneWorld = (() => {
   const chapterOf = name => Number(name.match(/chapter([1-9])/i)?.[1] ?? 0);
   const insideGame = path => path.replace(/^.*?(?=(?:^|[\\/])(?:scenes|elements)[\\/])/i, '');
   const isInventory = path => contains(insideGame(path), 'nventory') && !/\.sb5$/i.test(path);
+  // The games keep saved games in a folder of their own, with the same extension as scenes.
+  const isSavedGame = path => /(^|\/)(saved|users)\/(last|quick|slot\d+)\.\w+$|(^|\/)users\.sb3$/i.test(path);
   const SHARED = /(^|[\\/])interface[\\/]inventory[\\/]inventory\.sb5$/i;
   const isInventoryScene = scene => ['sb4', 'brt'].includes(scene.game) ? isInventory(scene.source || sceneName(scene)) : scene.game === 'sb5' && SHARED.test(scene.source || scene.elements.find(({ tag }) => tag === 'SCEN')?.path || '');
 
@@ -170,9 +173,10 @@ const SceneWorld = (() => {
   const targetIn = (place, name) => place.scenes.find(({ path }) => !isInventory(path) && contains(path, name));
 
   return {
-    setFiles, setScenes, setInventories, carried, isInventoryScene, diskName, roomOf, roomFile, lastRoom, roomIn, kindOf, fileName, contains, parseLocation, buildLocation, talkFile, conversation, conversations, placesOf, chapterOf, isInventory, targetIn, sceneName, talkName,
+    setFiles, setScenes, setInventories, carried, isInventoryScene, diskName, roomOf, roomFile, lastRoom, roomIn, kindOf, fileName, contains, parseLocation, buildLocation, talkFile, conversation, conversations, placesOf, chapterOf, isInventory, isSavedGame, targetIn, sceneName, talkName,
     dialogueNames: () => Array.from(dialogue.values(), ({ name }) => name).sort(),
     scriptNames: () => scripts,
+    scriptPath: name => scriptPaths.find(path => fileName(path).toLowerCase() === name.toLowerCase()) ?? null,
     roomNames: () => Array.from(rooms.values(), ({ name }) => name).sort(),
     questions: () => questions,
     inventoryItems: game => [...inventories].filter(([name]) => name === 'sb5' ? game === 'sb5' : name.endsWith(`.${game}`)).flatMap(([, files]) => files),

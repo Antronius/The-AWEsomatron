@@ -97,4 +97,18 @@ dialog {
 #findList small { display: block; color: rgb(180, 180, 180); }
 #checkDialog .check input, #findDialog .check input { width: auto; margin: 0; }
 #fileFilter { box-sizing: border-box; width: 100%; padding: 6px; }
+.readDialog { width: min(820px, 94vw); }
+.readDialog .readList { display: flex; flex-direction: column; gap: 4px; max-height: 66vh; overflow: auto; margin-bottom: 12px; }
+.readDialog .readList button { flex: none; margin-top: 0; margin-bottom: 0; padding: 5px 8px; text-align: left; overflow-wrap: anywhere; }
+.readDialog .readList small { display: block; margin-top: 3px; color: rgb(190, 215, 240); white-space: pre-line; }
+.readDialog .readList .off { opacity: 0.6; }
+.changesDialog { width: min(860px, 94vw); }
+.changesDialog .tools > input { flex: 1; margin: 0; }
+.changesDialog .changesNote { text-align: left; }
+.changesDialog .changesList { display: grid; gap: 6px; max-height: 52vh; overflow: auto; margin-bottom: 12px; }
+.changesDialog .change { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; align-items: center; padding: 6px 8px; border-left: 4px solid rgb(120, 170, 230); border-radius: 6px; background-color: rgb(50, 50, 50); }
+.changesDialog .change.new { border-color: rgb(110, 200, 120); }
+.changesDialog .change.gone { border-color: rgb(230, 110, 100); }
+.changesDialog .change > :first-child { margin: 0; text-align: left; overflow-wrap: anywhere; }
+.changesDialog .change small { grid-column: 1 / -1; color: rgb(190, 190, 190); white-space: pre-line; overflow-wrap: anywhere; }
 #view:focus-visible { outline: 2px solid rgb(120, 170, 230); outline-offset: 2px; }

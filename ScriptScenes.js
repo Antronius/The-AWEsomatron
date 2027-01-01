@@ -1,5 +1,5 @@
 const ScriptScenes = (() => {
-  const OLD = { sb2: ['sb2'], sd2: ['sd2'], sb3: ['sb2', 'sd2'] };
+  const OLD = { sb2: ['sb2'], sd2: ['sd2'] };
   const latin = new TextDecoder('windows-1252');
   let scenes = [], talks = [], calls = null, loaded = new Map(), read = new Map(), waiting = new Set();
 
@@ -20,6 +20,7 @@ const ScriptScenes = (() => {
   async function readCalls() {
     const found = new Map();
     for (const { path, handle, game } of scenes) {
+      if (ScriptNighty.isGame(game)) continue;
       try {
         const text = latin.decode(await bytesOf(handle));
         const names = game === 'sb2' ? text.matchAll(/(?<![\w-])(s[\w-]+)/gi) : text.matchAll(/(?<![\w-])script +([\w-]+)/gi);
@@ -52,6 +53,7 @@ const ScriptScenes = (() => {
 
   function open(scene, ready) {
     if (!scene || OLD[scene.game] || !scene.handle) return null;
+    if (ScriptNighty.isGame(scene.game)) return once(loaded, scene.path, async () => ({ game: scene.game, source: scene.path, elements: LevelFormat.parse(await bytesOf(scene.handle)).objects }), ready);
     if (scene.game === 'bfbb') return once(loaded, scene.path, async () => ({ ...OMTSceneFormat.parse(await bytesOf(scene.handle), scene.path), game: 'bfbb' }), ready);
     return once(loaded, scene.path, async () => SceneFormat.parse(await bytesOf(scene.handle), scene.path), ready);
   }

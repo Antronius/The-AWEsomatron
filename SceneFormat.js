@@ -282,6 +282,7 @@ const SceneFormat = (() => {
   const isScene = bytes => bytes.length >= 260 && String.fromCharCode(...bytes.subarray(0, 4)) === 'NECS';
 
   function parse(bytes, name = '') {
+    if (String.fromCharCode(...bytes.subarray(0, 4)) === 'CSED') throw new Error('This is a saved game, not a scene.');
     if (!isScene(bytes)) throw new Error('This is not a scene from The SpongeBob SquarePants Movie, Lights, Camera, Pants!, Cars or Bratz: Rock Angelz.');
     const extension = name.split('.').pop().toLowerCase();
     const order = Object.keys(GAMES).sort((a, b) => (b === extension) - (a === extension));

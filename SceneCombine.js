@@ -66,10 +66,11 @@ const SceneCombine = (() => {
     const game = gameOf(bytes);
     if (!game) throw new Error('This is not a version of sb4.exe, sb_lcp.exe or Bratz.exe that the editor knows.');
     const value = ([[place, first]]) => shown(textAt(bytes, original ? first : pointer(bytes, place + 1)));
+    const added = original ? [] : CombineProgram.read(bytes).map(({ items, result, text }) => ({ items, other: null, extra: null, result, script: text, added: true }));
     return {
-      game, recipes: GAMES[game].recipes.map(recipe => ({
+      game, recipes: [...GAMES[game].recipes.map(recipe => ({
         items: recipe.items.map(value), other: recipe.other?.map(value) ?? null, extra: recipe.extra ? value(recipe.extra) : null, result: value([recipe.result]), script: value([recipe.script])
-      }))
+      })), ...added]
     };
   }
 
@@ -79,6 +80,7 @@ const SceneCombine = (() => {
     if (names.some(name => name.length > NAME)) return `Item names can have up to ${NAME} characters.`;
     if (names.some(name => /[^\w-]/.test(name))) return 'Item names can only have letters, numbers, "-" and "_".';
     if (recipe.script.length > SCRIPT || /[^\x20-\x7e]/.test(recipe.script)) return `The script can have up to ${SCRIPT} characters, without special letters.`;
+    if (recipe.added && !recipe.items.every(Boolean)) return 'Fill in both items, or remove the combination.';
     if (pairs.some(([a, b]) => Boolean(a) !== Boolean(b))) return 'Fill in both items, or leave both empty to turn the combination off.';
     if (pairs.some(([a]) => a) && !recipe.result) return 'Fill in the new item.';
     return '';
@@ -114,7 +116,7 @@ const SceneCombine = (() => {
       put([recipe.script], values.script);
     });
     if (placed.size) [...MARK].forEach((letter, i) => { room[i] = letter.charCodeAt(0); });
-    return bytes;
+    return CombineProgram.write(bytes, game, recipes.filter(({ added }) => added).map(({ items, result, script }) => ({ items, result, text: script })));
   }
 
   function summary(game) {
@@ -148,8 +150,10 @@ const SceneCombine = (() => {
     const wrong = problem(recipe);
     if (wrong) return wrong;
     if (!recipe.items[0] && !recipe.other?.[0]) return '';
-    const same = open.recipes.slice(0, index).findIndex(({ items: [a, b] }) => a && [[a, b], [b, a]].some(pair => pair.every((name, n) => name.toLowerCase() === recipe.items[n].toLowerCase())));
-    if (same >= 0) return `Combination ${same + 1} uses the same items and comes first, so this one never happens.`;
+    // The game looks whether the name is anywhere in the file name of the item, so "amp" is also true for "ampvac".
+    const fits = pair => pair[0] && [pair, [pair[1], pair[0]]].some(names => names.every((name, n) => SceneWorld.contains(recipe.items[n], name)));
+    const same = open.recipes.slice(0, index).findIndex(({ items, other, extra }) => (fits(items) && (!extra || recipe.items.some(name => SceneWorld.contains(name, extra)))) || (other && fits(other)));
+    if (same >= 0) return `Combination ${same + 1} also fits these items and comes first, so this one never happens.`;
     const known = SceneWorld.inventoryItems(open.game);
     if (known.length && !known.some(file => SceneWorld.contains(file, recipe.result))) return `No inventory scene has an item called "${recipe.result}", and getting it can crash the game. Add it there as an inventory item first.`;
     return SceneScript.check('script', recipe.script, blankScene());
@@ -162,6 +166,7 @@ const SceneCombine = (() => {
     const list = $('combineList');
     $('combineSave').disabled = !open?.handle || !edited;
     $('combineExport').disabled = $('combineReset').disabled = !open;
+    $('combineAdd').disabled = !open || !CombineProgram.canAdd(open.bytes, open.game) || open.recipes.filter(({ added }) => added).length >= CombineProgram.MOST;
     if (!open) return list.replaceChildren();
     $('combineItems').replaceChildren(...itemNames().map(name => new Option(name)));
     const updates = [];
@@ -170,6 +175,12 @@ const SceneCombine = (() => {
       const pair = items => [edit('First item', items[0], value => { items[0] = value; }), make('span', { textContent: '+' }), edit('Second item', items[1], value => { items[1] = value; })];
       const warning = make('small', { className: 'warning' }), speech = make('small', { className: 'speech' });
       const script = edit('Script afterwards', recipe.script, value => { recipe.script = value; }, { size: SCRIPT, placeholder: 'talk a gamegensb' });
+      const remove = make('button', { type: 'button', textContent: 'Remove', hidden: !recipe.added });
+      remove.onclick = () => {
+        open.recipes.splice(i, 1);
+        edited = true;
+        show();
+      };
       const add = make('button', { type: 'button', textContent: 'Add command' });
       add.onclick = async () => {
         const value = await SceneScript.open('script', recipe.script, { scene: blankScene(), scenes: host.sceneNames() });
@@ -182,7 +193,7 @@ const SceneCombine = (() => {
         speech.textContent = SceneScript.preview(recipe.script, blankScene());
       });
       return make('div', { className: 'entry' },
-        make('strong', { textContent: 'Combination ' + (i + 1) }),
+        make('div', { className: 'recipeTitle' }, make('strong', { textContent: `Combination ${i + 1}${recipe.added ? ' (added)' : ''}` }), remove),
         make('div', { className: 'recipe' }, ...pair(recipe.items), make('span', { textContent: '=' }), edit('New item', recipe.result, value => { recipe.result = value; })),
         ...(recipe.other ? [make('div', { className: 'recipe' }, ...pair(recipe.other), make('span', { textContent: '=' }), make('span', { textContent: 'The same new item' }))] : []),
         ...(recipe.extra === null ? [] : [make('div', { className: 'recipe extra' }, make('span', { textContent: 'One of the file names must also contain' }), edit('Extra word', recipe.extra, value => { recipe.extra = value; }, { placeholder: 'Nothing' }))]),
@@ -195,11 +206,20 @@ const SceneCombine = (() => {
     refresh();
   }
 
+  function addRecipe() {
+    open.recipes.push({ items: ['', ''], other: null, extra: null, result: '', script: '', added: true });
+    edited = true;
+    show();
+    const entry = $('combineList').lastElementChild;
+    entry.scrollIntoView({ block: 'nearest' });
+    entry.querySelector('input').focus();
+  }
+
   async function use(bytes, path, handle) {
     const { game, recipes } = read(bytes);
     open = { bytes, path, handle, game, recipes };
     edited = false;
-    $('combineInfo').textContent = `${path}, ${GAMES[game].title}. ${handle ? '' : 'This file is outside the mod folder, so use Export to save it. '}The game has ${recipes.length} built-in combinations. Leave both items empty to turn one off.`;
+    $('combineInfo').textContent = `${path}, ${GAMES[game].title}. ${handle ? '' : 'This file is outside the mod folder, so use Export to save it. '}The game has ${GAMES[game].recipes.length} built-in combinations. Leave both items empty to turn one off. ${CombineProgram.canAdd(bytes, game) ? 'You can also add new ones.' : 'No new ones can be added to this version of the EXE.'}`;
     show();
   }
 
@@ -268,7 +288,7 @@ const SceneCombine = (() => {
   }
 
   function reset() {
-    if (!confirm('Put back the original combinations of the game? Nothing is saved until you click Save.')) return;
+    if (!confirm('Put back the original combinations of the game? The ones you added are removed too. Nothing is saved until you click Save.')) return;
     open.recipes = read(open.bytes, true).recipes;
     edited = true;
     show();
@@ -279,6 +299,7 @@ const SceneCombine = (() => {
     $('combineSave').onclick = save;
     $('combineExport').onclick = exportFile;
     $('combineReset').onclick = reset;
+    $('combineAdd').onclick = addRecipe;
     $('combineOpen').onclick = () => { if (canLeave()) $('combineInput').click(); };
     $('combineInput').onchange = async () => {
       const [chosen] = $('combineInput').files;

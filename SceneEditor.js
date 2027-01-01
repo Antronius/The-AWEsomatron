@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const SCENES = /\.(sb4|sb5|car|brt)$/i;
-let folder = null, files = [], programs = [], file = null, scene = null, current = null, dirty = false, selected = -1, imagesOn = false, busy = false, copied = null, opening = 0;
+let folder = null, files = [], programs = [], file = null, scene = null, current = null, dirty = false, selected = -1, busy = false, copied = null, opening = 0;
 
 const remembered = () => {
   try {
@@ -15,7 +15,6 @@ const status = message => { $('status').textContent = message; };
 const SINGLE = ['SCEN', 'CAMR', 'MUSC', 'EVNT', 'SHOW', 'RAW'];
 const canLeave = () => {
   if (dirty && !confirm('Discard your unsaved changes?')) return false;
-  if (dirty) dropDraft();
   return true;
 };
 let draftTimer = 0;
@@ -74,11 +73,12 @@ function replaceElements(elements) {
   current = elements[Math.min(index, elements.length - 1)];
   changed(true);
   rebuild();
-  if (imagesOn) loadImages(false);
+  loadImages(false);
 }
 
 function title() {
   $('filename').textContent = file ? `${file.path}${dirty ? ' (unsaved)' : ''}` : '';
+  GameFolder.opened(file?.path, dirty, Boolean(file?.handle));
 }
 
 function changed(renamed) {
@@ -88,15 +88,17 @@ function changed(renamed) {
   $('restore').hidden = true;
   draftTimer ||= setTimeout(keepDraft, 1000);
   if (renamed) listTags();
+  SceneGroup.note();
   SceneView.refresh();
   SceneHistory.touch();
   SceneNavigator.sync();
 }
 
 const KEYS = [
-  ['Ctrl+S', 'Save'], ['Ctrl+F', 'Find in this scene or every scene'], ['Ctrl+Z, Ctrl+Y', 'Undo, redo'], ['Ctrl+C, Ctrl+V', 'Copy or paste the tag'], ['Ctrl+D', 'Duplicate the tag'],
-  ['Alt+Up, Alt+Down', 'Move the tag up or down in its list'], ['Arrow keys', 'Move the element in the viewport, faster with Shift'], ['Page Up, Page Down', 'Raise or lower a cube'], ['[ and ]', 'Turn a cube'],
-  ['F', 'Centre on the tag'], ['H', 'Hide or show the tag in the viewport'], ['Delete', 'Remove the tag'], ['Right mouse button', 'Look around in 3D, or slide the view with Shift'], ['Scroll', 'Zoom'], ['Esc', 'Stop picking a square']
+  ['Ctrl+S', 'Save'], ['Ctrl+F', 'Find in this scene or every scene'], ['Ctrl+Z, Ctrl+Y', 'Undo, redo'], ['Ctrl+C, Ctrl+V', 'Copy or paste the tag, also in another tab of the browser'], ['Ctrl+Shift+V', 'Paste only the settings of the copied tag'], ['Ctrl+D', 'Duplicate the tag'],
+  ['Alt+Up, Alt+Down', 'Move the tag up or down in its list'], ['Alt+Left, Alt+Right', 'Browse tags of the selected type'], ['Arrow keys', 'Move the element in the viewport, faster with Shift'], ['Page Up, Page Down', 'Raise or lower a cube'], ['[ and ]', 'Turn a cube'],
+  ['Ctrl and click', 'Select one more tag, or take it out'], ['Ctrl and drag', 'Select with a box'], ['Ctrl+A', 'Select every tag that was found'],
+  ['F', 'Centre on the tag'], ['H', 'Hide or show the tag in the viewport'], ['Delete', 'Remove the tag'], ['Right mouse button', 'Look around in 3D, or slide the view with Shift'], ['Scroll', 'Zoom'], ['Esc', 'Stop picking a square, put back what you are dragging, or select only one tag']
 ];
 
 const sameTags = () => scene.elements.map((element, i) => i).filter(i => scene.elements[i].tag === current.tag);
@@ -111,47 +113,76 @@ function moveTag(step) {
   status(`Moved to place ${at + step + 1} of ${same.length}. When names are alike, the game uses the first one.`);
 }
 
+// The model file of the selected tag, if it has one.
+const modelPath = () => current && !SceneFormat.FLAT.includes(current.tag) && !['CAMR', 'LITE', 'PART', 'SCEN'].includes(current.tag) ? SceneMeshes.pathOf(current.file) : null;
+
 function updateTools() {
+  $('openModel').hidden = !modelPath();
   const same = current ? sameTags() : [], at = same.indexOf(scene?.elements.indexOf(current));
   $('moveUp').disabled = at < 1;
   $('moveDown').disabled = at < 0 || at === same.length - 1;
   $('hideTag').disabled = !current || current.x === undefined && current.tag !== 'SPOT';
-  $('hideTag').textContent = current && SceneView.isHidden(current) ? 'Show the tag' : 'Hide the tag';
+  $('hideTag').textContent = `${current && SceneGroup.all().every(SceneView.isHidden) ? 'Show' : 'Hide'} the tag${SceneGroup.isMany() ? 's' : ''}`;
   $('showTags').hidden = !scene?.elements.some(SceneView.isHidden);
+  $('selectFound').disabled = !scene;
+  ArrangeTools.update();
 }
 
 function hideTag() {
-  SceneView.hide(current);
+  const all = SceneGroup.all(), hidden = all.every(SceneView.isHidden);
+  all.filter(element => SceneView.isHidden(element) === hidden).forEach(SceneView.hide);
   updateTools();
 }
 
+// True when the tag has every word of the search.
+function isFound(element) {
+  const words = $('tagFilter').value.toLowerCase().split(/\s+/).filter(Boolean), found = `${SceneFields.TYPES[element.tag][0]} ${element.tag} ${SceneFields.nameOf(element)} ${element.label ?? ''}`.toLowerCase();
+  return words.every(word => found.includes(word));
+}
+
+function selectFound() {
+  const type = $('tagTypeFilter').value, found = scene.elements.filter(element => (!type || element.tag === type) && isFound(element) && SceneView.canJoin(element));
+  if (!found.length) return status('Nothing was found that can be selected together. Only tags with a place can be.');
+  const first = found.includes(current) ? current : found[0];
+  select(first, found.filter(element => element !== first));
+  status(`Selected ${found.length === 1 ? 'one tag' : `${found.length} tags`}`);
+}
+
+function countTags() {
+  SceneEditorsUI.count('tags', 'tagCount', scene?.elements.length ?? 0, 'tags');
+  if (SceneGroup.isMany()) $('tagCount').textContent += `, ${SceneGroup.all().length} selected`;
+}
+
 function listTags() {
-  const groups = new Map(), words = $('tagFilter').value.toLowerCase().split(/\s+/).filter(Boolean);
+  const groups = new Map();
   (scene?.elements ?? []).forEach((element, i) => {
-    const found = `${SceneFields.TYPES[element.tag][0]} ${element.tag} ${SceneFields.nameOf(element)} ${element.label ?? ''}`.toLowerCase();
-    if (element !== current && !words.every(word => found.includes(word))) return;
+    if (element !== current && !isFound(element)) return;
     if (!groups.has(element.tag)) groups.set(element.tag, []);
     groups.get(element.tag).push([element, i]);
   });
+  const numbers = SceneEditorsUI.numbers(scene?.elements ?? [], SceneFields.nameOf);
   $('tags').replaceChildren(...Object.entries(SceneFields.TYPES).filter(([tag]) => groups.has(tag)).map(([tag, [name]]) => {
     const group = document.createElement('optgroup');
     group.label = `${name} (${tag})`;
     groups.get(tag).forEach(([element, i]) => {
       const detail = SceneFields.nameOf(element);
-      group.append(new Option(detail ? `${name}: ${detail}` : name, i));
+      group.append(new Option(`${name}${detail ? `: ${detail}` : ''}${numbers.get(element)}`, i));
     });
     return group;
   }));
   $('tags').value = scene ? scene.elements.indexOf(current) : '';
-  SceneEditorsUI.count('tags', 'tagCount', scene?.elements.length ?? 0, 'tags');
+  countTags();
 }
 
-function select(element) {
+// "more" are other tags that are selected together with this one.
+function select(element, more = []) {
   current = element;
+  SceneGroup.set(more);
   SceneHistory.settle();
   SceneView.pickSquare(null);
   if ($('tagFilter').value) listTags();
   $('tags').value = scene ? scene.elements.indexOf(element) : '';
+  countTags();
   rebuild();
   $('fields').scrollTop = 0;
   SceneNavigator.sync();
@@ -159,12 +190,13 @@ function select(element) {
 
 function rebuild() {
   const top = $('fields').scrollTop;
-  $('fields').replaceChildren(...(scene ? SceneFields.build(current) : []).filter(Boolean));
+  $('fields').replaceChildren(...(scene ? [SceneGroup.hint(), ...SceneFields.build(current)] : []).filter(Boolean));
   $('fields').scrollTop = top;
   $('removeTag').disabled = !current || ['SCEN', 'CAMR'].includes(current.tag);
   $('copyOf').disabled = !current || SINGLE.includes(current.tag);
   $('copyTag').disabled = !current || ['SCEN', 'SHOW', 'RAW'].includes(current.tag);
   $('pasteTag').disabled = !scene || !copied;
+  $('pasteSettings').disabled = !current || !copied;
   updateTools();
   SceneView.refresh();
   SceneNavigator.sync();
@@ -173,30 +205,35 @@ function rebuild() {
 function render() {
   title();
   $('save').disabled = $('export').disabled = busy || !scene;
+  $('savePicture').disabled = !scene;
+  $('reloadScene').disabled = busy || !file?.handle;
   $('saveCopy').disabled = busy || !scene || !folder;
   $('tags').disabled = $('newTag').disabled = $('tagFilter').disabled = $('loadImages').disabled = $('checkScene').disabled = !scene;
+  ChangesWindow.update();
   $('viewMode').disabled = !scene || SceneWorld.isInventoryScene(scene);
   $('places').hidden = !scene || scene.game === 'car';
   $('combine').hidden = scene?.game === 'car';
   updateHistory();
-  $('hint').textContent = scene ? SceneWorld.isInventoryScene(scene) ? 'The game places the slots and the items by itself. This shows how a full inventory looks.' : 'Click to select, click again for what is behind it, and drag to move. Drag the red, green and blue handles to move a cube along one line, and the yellow one to turn it. Drag with the right mouse button to look around in 3D, hold Shift to slide the view, and scroll to zoom. The arrow keys take small steps, and [ and ] turn the cube.' : 'Choose a scene from the list.';
+  $('hint').textContent = scene ? SceneWorld.isInventoryScene(scene) ? 'The game places the slots and the items by itself. This shows how a full inventory looks.' : 'Click to select, click again for what is behind it, and drag to move. Hold Ctrl to select more tags, or drag a box around them. Drag the red, green and blue handles to move a cube along one line, and the yellow one to turn it. Drag with the right mouse button to look around in 3D, hold Shift to slide the view, and scroll to zoom. The arrow keys take small steps, and [ and ] turn the cube.' : 'Choose a scene from the list.';
   listTags();
   rebuild();
 }
 
 function openScene(bytes, info) {
   const parsed = SceneFormat.parse(bytes, info.path);
+  if (dirty) dropDraft();
   $('tagFilter').value = '';
   SceneView.pickSquare(null);
   file = info;
   scene = parsed;
+  SceneGroup.set([]);
   current = scene.elements.find(({ tag }) => tag === 'CAMR') ?? scene.elements[0];
   dirty = false;
   SceneHistory.reset(true);
   SceneView.setView('game');
   render();
   $('fields').scrollTop = 0;
-  if (imagesOn) loadImages(false);
+  loadImages(false);
 }
 
 const readBytes = async handle => new Uint8Array(await (await handle.getFile()).arrayBuffer());
@@ -229,17 +266,21 @@ async function openFile(index) {
 
 const openItem = item => openFile(files.findIndex(({ path }) => path === item.path));
 
+// Pictures load by themselves when a scene opens. Only then the message is added to the one that is already there.
+const addStatus = text => status(/^Opened/.test($('status').textContent) ? `${$('status').textContent.replace(/\.$/, '')}. ${text}` : text);
+
 async function loadImages(reload) {
   const target = scene;
   const paths = scene.elements.filter(({ tag }) => ['2DOB', '2DAN', 'SPOT', 'MOVI'].includes(tag)).map(element => element.file).filter(Boolean);
-  imagesOn = true;
   $('loadImages').disabled = true;
-  status('Loading images...');
+  if (reload) status('Loading images...');
   try {
     const missing = await SceneImages.load(paths, reload);
     if (scene !== target) return;
     const total = new Set(paths.map(path => path.toLowerCase())).size;
-    status(missing.length ? `Loaded ${total - missing.length} of ${total} images. Not found or unreadable: ${missing.join(', ')}` : `Loaded ${total} images`);
+    if (!reload) {
+      if (missing.length) addStatus(`${missing.length} of ${total} pictures are not in the mod folder.`);
+    } else status(missing.length ? `Loaded ${total - missing.length} of ${total} images. Not found or unreadable: ${missing.join(', ')}` : `Loaded ${total} images`);
   } finally {
     $('loadImages').disabled = !scene;
     SceneView.refresh();
@@ -249,7 +290,9 @@ async function loadImages(reload) {
 async function scan(dir, path = '', scenes = [], assets = [], world = [], exes = [], models = [], omts = []) {
   for await (const entry of dir.values()) {
     if (entry.kind === 'directory') await scan(entry, `${path}${entry.name}/`, scenes, assets, world, exes, models, omts);
-    else if (SCENES.test(entry.name)) scenes.push({ path: path + entry.name, handle: entry });
+    else if (SCENES.test(entry.name)) {
+      if (!SceneWorld.isSavedGame(path + entry.name)) scenes.push({ path: path + entry.name, handle: entry });
+    }
     else if (/\.(grn|gr2)$/i.test(entry.name)) {
       const item = { path: path + entry.name, handle: entry };
       models.push(item);
@@ -283,10 +326,10 @@ async function listFiles() {
 }
 
 function showFiles() {
-  const words = $('fileFilter').value.toLowerCase().split(/\s+/);
+  const search = $('fileFilter').value, names = GameFolder.labels(files);
   $('files').replaceChildren(...files.flatMap((item, i) => {
-    if (!words.every(word => item.path.toLowerCase().includes(word))) return [];
-    const option = new Option(item.handle.name, i);
+    if (!GameFolder.matches(item.path, search)) return [];
+    const option = new Option(names[i], i);
     option.title = item.path;
     return [option];
   }));
@@ -300,7 +343,7 @@ async function refreshFiles() {
   try {
     await listFiles();
     if (scene) rebuild();
-    if (scene && imagesOn) await loadImages(true);
+    if (scene) await loadImages(true);
     status(`${files.length} scenes found. The file lists are up to date.`);
   } catch (error) {
     status(error.message);
@@ -468,6 +511,12 @@ function exportFile() {
   }
 }
 
+async function savePicture() {
+  const blob = await SceneView.picture(), name = file.path.split('/').pop().replace(/[^.]+$/, 'png');
+  download(blob, name);
+  status(`Exported ${name}`);
+}
+
 function newElement(tag) {
   const element = SceneFormat.create(tag, scene.game);
   const model = SceneWorld.isInventoryScene(scene) && tag !== 'LITE' && scene.elements.findLast(other => other.tag === tag);
@@ -510,7 +559,17 @@ function showTagTypes() {
   $('tagDialog').showModal();
 }
 
+function removeTags() {
+  const gone = new Set(SceneGroup.all()), index = scene.elements.indexOf(current);
+  scene.elements = scene.elements.filter(element => !gone.has(element));
+  current = scene.elements[Math.min(index, scene.elements.length - 1)];
+  changed(true);
+  select(current);
+  status(`Removed ${gone.size} tags. Use Undo to bring them back.`);
+}
+
 function removeTag() {
+  if (SceneGroup.isMany()) return removeTags();
   const index = scene.elements.indexOf(current);
   scene.elements.splice(index, 1);
   current = scene.elements[Math.min(index, scene.elements.length - 1)];
@@ -526,15 +585,17 @@ function updateHistory() {
 
 function restore(elements, element, unsaved) {
   SceneView.keepHidden(scene.elements, elements);
+  SceneGroup.follow(scene.elements, elements);
   scene.elements = elements;
   current = element;
+  SceneGroup.note();
   dirty = unsaved;
   if (dirty) draftTimer ||= setTimeout(keepDraft, 1000);
   else dropDraft();
   title();
   listTags();
   rebuild();
-  if (imagesOn) loadImages(false);
+  loadImages(false);
 }
 
 function travel(direction) {
@@ -544,6 +605,10 @@ function travel(direction) {
 }
 
 function duplicateTag() {
+  if (SceneGroup.isMany()) {
+    const made = copyTags(1, copy => SceneView.shift(copy, { x: 20, y: SceneView.isFlat(copy) ? 20 : 0 }));
+    return status(`Duplicated ${made.length} tags`);
+  }
   const element = structuredClone(current);
   scene.elements.splice(scene.elements.indexOf(current) + 1, 0, element);
   if (element.tag !== 'LITE') SceneView.nudge(element, 20, SceneFormat.FLAT.includes(element.tag) ? 20 : 0);
@@ -552,10 +617,47 @@ function duplicateTag() {
   status('Tag duplicated');
 }
 
+// Copies of every selected tag, each one after the tag it was made from. "place" moves a copy, and gets which one it is.
+function copyTags(count, place) {
+  const made = SceneGroup.all().map(element => {
+    const copies = Array.from({ length: count }, () => structuredClone(element));
+    scene.elements.splice(scene.elements.indexOf(element) + 1, 0, ...copies);
+    copies.forEach((copy, i) => place(copy, i + 1));
+    return copies;
+  }).flat();
+  changed(true);
+  select(made[0], made.slice(1));
+  loadImages(false);
+  return made;
+}
+
+function repeatTags(count, { x = 0, y = 0, z = 0 }) {
+  const made = copyTags(count, (copy, i) => SceneView.shift(copy, { x: x * i, y: y * i, z: z * i }));
+  status(`Made ${made.length === 1 ? 'one copy' : `${made.length} copies`}. Use Undo to remove them.`);
+}
+
+const shareCopy = SceneEditorsUI.shareCopies('sceneEditor', data => {
+  copied = data;
+  $('pasteTag').disabled = !scene;
+  $('pasteSettings').disabled = !current;
+});
+
 function copyTag() {
-  copied = { game: scene.game, element: structuredClone(current) };
-  $('pasteTag').disabled = false;
-  status(`Copied ${SceneFields.TYPES[current.tag][0].toLowerCase()}. You can paste it in this scene or in another one.`);
+  const all = SceneGroup.all();
+  copied = { game: scene.game, element: structuredClone(current), more: structuredClone(all.slice(1)) };
+  $('pasteTag').disabled = $('pasteSettings').disabled = false;
+  shareCopy(copied);
+  status(`Copied ${all.length > 1 ? `${all.length} tags` : SceneFields.TYPES[current.tag][0].toLowerCase()}. You can paste it in this scene or in another one, also in another tab.`);
+}
+
+// Gives the selected tags what the copied one has, but not its name, place, size or file.
+function pasteSettings() {
+  if (copied.game !== scene.game) return status('Settings can only be pasted in scenes from the same game.');
+  const count = ChangesWindow.pasteSettings(copied.element, SceneGroup.all());
+  if (!count) return status(`The copied tag is of another type: ${SceneFields.TYPES[copied.element.tag][0]}`);
+  changed(true);
+  rebuild();
+  status(`Pasted the settings of the copied tag into ${count === 1 ? 'this one' : `${count} tags`}`);
 }
 
 function pasteTag() {
@@ -564,10 +666,11 @@ function pasteTag() {
   if (existing && tag === 'CAMR') scene.elements[scene.elements.indexOf(existing)] = element;
   else if (existing) existing.entries.push(...element.entries);
   else SceneFormat.insert(scene, element);
+  const more = structuredClone(copied.more ?? []).map(other => SceneFormat.insert(scene, other));
   changed(true);
-  select(existing && tag !== 'CAMR' ? existing : element);
-  if (imagesOn) loadImages(false);
-  status(!existing ? 'Tag pasted' : tag === 'CAMR' ? 'Replaced the camera and the walkable floor' : 'Added the entries to the existing tag');
+  select(existing && tag !== 'CAMR' ? existing : element, more);
+  loadImages(false);
+  status(more.length ? `Pasted ${more.length + 1} tags` : !existing ? 'Tag pasted' : tag === 'CAMR' ? 'Replaced the camera and the walkable floor' : 'Added the entries to the existing tag');
 }
 
 const isTyping = target => target.matches?.('textarea, select, input:not([type="range"], [type="checkbox"], [type="color"])');
@@ -586,14 +689,21 @@ function pressKey(event) {
     if (key === 'z') return run(event.shiftKey ? 'redo' : 'undo', () => travel(event.shiftKey ? 'redo' : 'undo'));
     if (key === 'y') return run('redo', () => travel('redo'));
     if (key === 'd') return run('copyOf', duplicateTag);
+    if (key === 'a' && event.target === $('view')) return run('selectFound', selectFound);
     if (key === 'c' && !String(getSelection())) return run('copyTag', copyTag);
-    if (key === 'v') return run('pasteTag', pasteTag);
+    if (key === 'v') return event.shiftKey ? run('pasteSettings', pasteSettings) : run('pasteTag', pasteTag);
     return;
+  }
+  if (key === 'escape' && SceneView.dragging()) {
+    if (!SceneView.drop()) return;
+    SceneHistory.undo();
+    return status('Put back where it was');
   }
   if (key === 'escape' && SceneView.picking()) {
     SceneView.pickSquare(null);
     return status('Stopped picking a square');
   }
+  if (key === 'escape' && event.target === $('view') && SceneGroup.isMany()) return select(current);
   if (event.altKey && (key === 'arrowup' || key === 'arrowdown') && !isTyping(event.target)) return run(key === 'arrowup' ? 'moveUp' : 'moveDown', () => moveTag(key === 'arrowup' ? -1 : 1));
   if (event.altKey && (key === 'arrowleft' || key === 'arrowright') && !isTyping(event.target)) {
     event.preventDefault();
@@ -605,7 +715,7 @@ function pressKey(event) {
   if (key === 'f') return SceneView.center();
   if (key === 'h') return run('hideTag', hideTag);
   if (key === '[' || key === ']') {
-    if (!SceneView.rotate(current, key === '[' ? -1 : 1)) return;
+    if (!SceneGroup.all().filter(element => SceneView.rotate(element, key === '[' ? -1 : 1)).length) return;
     changed();
     return SceneFields.sync();
   }
@@ -613,7 +723,7 @@ function pressKey(event) {
   const move = { arrowleft: [-step, 0], arrowright: [step, 0], arrowup: [0, -step], arrowdown: [0, step], pageup: [0, 0, step], pagedown: [0, 0, -step] }[key];
   if (!move) return;
   event.preventDefault();
-  if (!SceneView.nudge(current, ...move)) return;
+  if (!SceneGroup.all().filter(element => SceneView.nudge(element, ...move)).length) return;
   changed();
   SceneFields.sync();
 }
@@ -695,6 +805,7 @@ async function reconnect() {
   try {
     if (await GameFolder.reconnect(folder)) {
       await listFiles();
+      await GameFolder.openLinked(files, openFile);
       return;
     }
     status('Access was not allowed. Click anywhere to try again.');
@@ -705,13 +816,20 @@ async function reconnect() {
 }
 
 async function init() {
-  const host = { scene: () => scene, selected: () => current, select, changed, rebuild, status, chooseFile, hover: text => { $('cell').textContent = text; }, findNamed, openNamed: openItem, play: playSound, sceneNames: () => [...new Set(files.filter(({ path }) => !scene || path.toLowerCase().endsWith(`.${scene.game}`)).map(item => item.handle.name.replace(/\.[^.]+$/, '')))], imageChosen: () => { if (imagesOn) loadImages(false); }, moved: () => { changed(); SceneFields.sync(); } };
+  const host = { scene: () => scene, selected: () => current, selection: SceneGroup.all, toggled: SceneGroup.toggled, snap: () => Math.max(0, Number($('snap').value) || 0), select, changed, rebuild, status, chooseFile, hover: text => { $('cell').textContent = text; }, findNamed, openNamed: openItem, play: playSound, sceneNames: () => [...new Set(files.filter(({ path }) => !scene || path.toLowerCase().endsWith(`.${scene.game}`)).map(item => item.handle.name.replace(/\.[^.]+$/, '')))], imageChosen: () => loadImages(false), moved: () => { changed(); SceneFields.sync(); } };
   host.pickSquare = action => {
     SceneView.pickSquare(action);
     $('view').focus({ preventScroll: true });
     status('Click the place on the floor to walk to. Press Esc to stop.');
   };
-  SceneFields.init(host);
+  SceneGroup.init({ scene: host.scene, selected: host.selected, canJoin: SceneView.canJoin });
+  // What is changed in the panel is also changed in the other selected tags.
+  SceneFields.init({ ...host, changed: renamed => { SceneGroup.spread(); changed(renamed); } });
+  ArrangeTools.init($('arrange'), { status, kinds: () => SceneView.kindsOf(SceneGroup.all()), ways: () => SceneView.waysOf(SceneGroup.all()), move: moves => {
+    moves.forEach(([element, by]) => SceneView.shift(element, by));
+    changed();
+    rebuild();
+  }, repeat: repeatTags });
   SceneMeshes.onReady(() => SceneView.refresh());
   $('keysList').append(...KEYS.flatMap(([key, text]) => [['dt', key], ['dd', text]]).map(([tag, textContent]) => Object.assign(document.createElement(tag), { textContent })));
   $('keys').onclick = () => $('keysDialog').showModal();
@@ -719,6 +837,7 @@ async function init() {
   $('moveUp').onclick = () => moveTag(-1);
   $('moveDown').onclick = () => moveTag(1);
   $('hideTag').onclick = hideTag;
+  $('openModel').onclick = () => window.open(`ModelEditor.html${GameFolder.linkTo(modelPath())}`);
   $('showTags').onclick = () => { SceneView.showAll(); updateTools(); };
   $('tagFilter').oninput = listTags;
   $('tagFilter').onkeydown = event => {
@@ -743,7 +862,30 @@ async function init() {
   SceneView.init($('view'), host);
   SceneView.setView('game');
   SceneCombine.init({ scene: () => scene, programs: () => programs, folder: () => folder, read: readBytes, writeBytes, keepCopy, download, sceneNames: host.sceneNames });
-  SceneHistory.init({ scene: () => scene, selected: () => current, restore, update: updateHistory });
+  SceneHistory.init({ scene: () => scene, selected: () => current, dragging: SceneView.dragging, restore, update: updateHistory });
+  // A drag right after another change is a step of its own.
+  $('view').addEventListener('pointerdown', () => { if (scene) SceneHistory.settle(); });
+  ChangesWindow.init({
+    noun: 'scene', status, isOpen: () => Boolean(scene), file: () => file, files: () => files,
+    read: (bytes, path) => {
+      const other = SceneFormat.parse(bytes, path);
+      if (other.game !== scene.game) throw new Error('It is a scene from another game.');
+      return other;
+    },
+    compare: ChangesWindow.forTags({
+      scene: () => scene, nameOf: SceneFields.nameOf, titleOf: element => [SceneFields.TYPES[element.tag]?.[0] ?? element.tag, SceneFields.nameOf(element)].filter(Boolean).join(': '),
+      select: element => {
+        select(element);
+        SceneView.center?.();
+      },
+      changed: (element = current) => {
+        current = element;
+        changed(true);
+        select(element);
+        loadImages(false);
+      }
+    })
+  });
   SceneNavigator.init({
     scene: () => scene, selected: () => current, select, dirty: () => dirty,
     hasDiskFile: () => Boolean(file?.handle), open: openItem,
@@ -771,7 +913,10 @@ async function init() {
     const saved = await GameFolder.get();
     folder = saved.handle;
     if (!folder) status('Choose a mod folder on the main page first.');
-    else if (saved.granted) await listFiles();
+    else if (saved.granted) {
+      await listFiles();
+      await GameFolder.openLinked(files, openFile);
+    }
     else {
       status(`Click anywhere to allow access to "${folder.name}".`);
       document.addEventListener('click', reconnect, { once: true });
@@ -791,6 +936,7 @@ $('find').addEventListener('click', SceneFind.open);
 $('copyOf').addEventListener('click', duplicateTag);
 $('copyTag').addEventListener('click', copyTag);
 $('pasteTag').addEventListener('click', pasteTag);
+$('pasteSettings').addEventListener('click', pasteSettings);
 document.addEventListener('keydown', pressKey);
 $('duplicate').addEventListener('click', duplicate);
 $('save').addEventListener('click', saveFile);
@@ -800,6 +946,7 @@ $('reloadScene').addEventListener('click', () => {
   if (index >= 0) openFile(index);
 });
 $('export').addEventListener('click', exportFile);
+$('savePicture').addEventListener('click', () => savePicture().catch(error => status(error.message)));
 $('checkScene').addEventListener('click', SceneFind.check);
 $('places').addEventListener('click', ScenePlaces.open);
 $('combine').addEventListener('click', SceneCombine.open);
@@ -808,11 +955,18 @@ $('tags').addEventListener('change', () => select(scene.elements[Number($('tags'
 $('newTag').addEventListener('click', showTagTypes);
 $('tagCancel').addEventListener('click', () => $('tagDialog').close());
 $('removeTag').addEventListener('click', removeTag);
+$('selectFound').addEventListener('click', selectFound);
 $('loadImages').addEventListener('click', () => loadImages(true));
 window.addEventListener('beforeunload', event => {
   if (!dirty) return;
   keepDraft();
   event.preventDefault();
+});
+
+// What another tab saved is shown here too.
+GameFolder.whenSaved(/\.(png|jpg|tga|bmp|sbg|sba|raa|rag|caa|cag|wav|sbv|cav|rav|gr2)$/i, () => folder && !busy && !SceneView.dragging(), async path => {
+  await refreshFiles();
+  status(`${path.split('/').pop()} was saved in another tab, so the files were read again.`);
 });
 
 init();

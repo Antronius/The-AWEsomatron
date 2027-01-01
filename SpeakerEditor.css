@@ -1,0 +1,20 @@
+/* Used by the Speaker Editor, after the styles of the scene editors. */
+section > #about, #othersBox p { margin: 0; text-align: left; color: rgb(190, 190, 190); }
+#about:empty, #original[hidden], #listBox[hidden], #othersBox[hidden], #addForm[hidden] { display: none; }
+#listBox, #othersBox { height: auto; }
+#listBox label { display: inline-flex; gap: 6px; align-items: center; margin: 0; }
+#listBox input { margin: 0; }
+#listBox input[type="checkbox"] { width: auto; }
+#listBox input[type="color"] { width: 46px; height: 30px; padding: 2px; }
+#newName { width: 180px; }
+#speakers { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+#speakers .speaker { display: grid; grid-template-columns: 170px auto minmax(0, 1fr) auto; gap: 8px 12px; align-items: center; padding: 8px; border-radius: 6px; background-color: rgb(50, 50, 50); }
+#speakers .sample { min-width: 0; padding: 6px 10px; border-radius: 6px; font: bold 17px 'Trebuchet MS', sans-serif; text-align: left; overflow-wrap: anywhere; text-shadow: 1px 1px black, -1px -1px black, 1px -1px black, -1px 1px black, 2px 2px 2px black; }
+#speakers .plain .sample { text-shadow: none; background-color: rgb(235, 235, 235) !important; }
+#speakers .colours { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
+#speakers .tools { flex-wrap: nowrap; }
+#speakers small { grid-column: 1 / -1; text-align: left; color: rgb(180, 180, 180); overflow-wrap: anywhere; }
+#speakers small.warn { color: rgb(255, 200, 100); }
+@media (max-width: 1100px) {
+  #speakers .speaker { grid-template-columns: minmax(0, 1fr); }
+}

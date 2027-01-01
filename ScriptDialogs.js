@@ -63,7 +63,7 @@ const ScriptDialogs = (() => {
   }
 
   const addCommand = game => choose('Add a command', ScriptCommands.commands(game), {
-    build: (item, values) => ScriptCommands.build(item, ScriptCommands.headOf(item), values.map(text => ScriptCommands.GAMES[game].tabs ? text.replace(/\t/g, ' ') : text.replace(/\s+/g, '')), game)
+    build: (item, values) => ScriptCommands.build(item, ScriptCommands.headOf(item), values.map((text, i) => item.args[i]?.rest ? text : ScriptCommands.GAMES[game].tabs ? text.replace(/\t/g, ' ') : text.replace(/\s+/g, '')), game)
   });
 
   async function addCondition(text, game) {
@@ -86,14 +86,14 @@ const ScriptDialogs = (() => {
     }));
   }
 
-  async function problems(steps, game, room) {
+  async function problems(steps, game, room, path) {
     const found = steps.map((step, index) => ({ ...step, index })).filter(({ warning }) => warning);
     if (!$('checkFiles').checked) return found;
-    let missing = host.missing(steps, game, room);
-    if (await ScriptScenes.settled()) missing = host.missing(steps, game, room);
+    let missing = host.missing(steps, game, room, path);
+    if (await ScriptScenes.settled()) missing = host.missing(steps, game, room, path);
     return [...found, ...missing].sort((a, b) => a.index - b.index);
   }
-  const inScripts = ({ path }) => /(^|\/)scripts\//i.test(path) || !/\.txt$/i.test(path);
+  const inScripts = ({ path }) => ScriptNighty.isScript(path) || /(^|\/)scripts\//i.test(path) || !/\.txt$/i.test(path);
 
   function chooseFloor(scene, camera, [column, row]) {
     const dialog = $('floorDialog'), canvas = $('floor'), n = camera.gridSize, scale = 8, g = canvas.getContext('2d');
@@ -138,13 +138,13 @@ const ScriptDialogs = (() => {
   }
 
   async function check() {
-    const mine = ++turn, found = await problems(host.analyse(), host.file().game, host.sceneOf());
+    const mine = ++turn, found = await problems(host.analyse(), host.file().game, host.sceneOf(), host.file().path);
     if (mine !== turn) return;
     $('checkTitle').textContent = 'Check script';
     $('checkEvery').hidden = false;
     $('checkFiles').closest('label').hidden = false;
     $('checkResult').textContent = found.length ? `Found ${found.length} ${found.length === 1 ? 'thing' : 'things'} to look at. Click one to go to its line.` : 'No problems found.';
-    show($('checkList'), found.map(step => ({ text: `Line ${step.index + 1}: ${ScriptCommands.summary(step)}`, about: step.warning, action: () => host.goTo(step.index) })));
+    show($('checkList'), found.map(step => ({ text: `Line ${step.index + 1}: ${ScriptCommands.summary(step, host.file().game)}`, about: step.warning, action: () => host.goTo(step.index) })));
     if (!$('checkDialog').open) $('checkDialog').showModal();
   }
 
@@ -168,15 +168,15 @@ const ScriptDialogs = (() => {
   const unread = broken => broken.length ? ` These files are not scripts the editor can read: ${broken.slice(0, 10).join(', ')}${broken.length > 10 ? ' and more' : ''}.` : '';
 
   async function problemsOf(parsed, item) {
-    if (host.isOpen(item)) return problems(host.analyse(), parsed.game, host.sceneOf());
-    const [steps, game] = host.check(parsed, item.path), [starter] = $('checkFiles').checked ? await ScriptScenes.startersOf(ScriptScenes.nameOf(item.path), game) : [];
-    return problems(steps, game, starter ?? null);
+    if (host.isOpen(item)) return problems(host.analyse(), parsed.game, host.sceneOf(), item.path);
+    const [steps, game] = host.check(parsed, item.path), [starter] = $('checkFiles').checked && !ScriptNighty.isGame(game) ? await ScriptScenes.startersOf(ScriptScenes.nameOf(item.path), game) : [];
+    return problems(steps, game, starter ?? null, item.path);
   }
 
   async function checkAll() {
     $('checkList').replaceChildren();
     $('checkTitle').textContent = 'Check every script';
-    const found = await everyScript(async (parsed, item) => (await problemsOf(parsed, item)).map(step => ({ text: `${item.path}, line ${step.index + 1}: ${ScriptCommands.summary(step)}`, about: step.warning, action: () => openAt(item, step.index) })), text => { $('checkResult').textContent = text; });
+    const found = await everyScript(async (parsed, item) => (await problemsOf(parsed, item)).map(step => ({ text: `${item.path}, line ${step.index + 1}: ${ScriptCommands.summary(step, ScriptNighty.isScript(item.path) ? ScriptNighty.gameOf(item.path) : undefined)}`, about: step.warning, action: () => openAt(item, step.index) })), text => { $('checkResult').textContent = text; });
     if (!found) return;
     const { results, broken, count } = found;
     $('checkResult').textContent = (results.length ? `Found ${results.length} ${results.length === 1 ? 'thing' : 'things'} to look at in ${count} scripts.` : `No problems found in ${count} scripts.`) + shortened(results) + unread(broken);
@@ -184,9 +184,9 @@ const ScriptDialogs = (() => {
   }
 
   async function used() {
-    const mine = ++turn, { name, game } = host.file(), base = name.replace(/\.[^.]+$/, ''), escaped = base.replace(/[^\w]/g, '\\$&'), older = ['sb2', 'sd2'];
-    const call = new RegExp(`^\\s*script[\\t ]+${escaped}(?![\\w-])`, 'i');
-    const inScene = new RegExp(game === 'sb2' || game === 'sb3' ? `(^|[^\\w-])${escaped}(?![\\w-])` : `(^|[^\\w-])script +${escaped}(?![\\w-])`, 'i');
+    const mine = ++turn, { name, game, path: here } = host.file(), nighty = ScriptNighty.isGame(game), base = name.replace(/\.[^.]+$/, ''), escaped = base.replace(/[^\w]/g, '\\$&'), older = ['sb2', 'sd2'];
+    const call = new RegExp(`${nighty ? '^(?!\\s*[*/])(?:.*\\s)?' : '^\\s*'}script[\\t ]+${escaped}(?![\\w-])`, 'i');
+    const inScene = new RegExp(game === 'sb2' ? `(^|[^\\w-])${escaped}(?![\\w-])` : `(^|[^\\w-])script +${escaped}(?![\\w-])`, 'i');
     const say = text => { $('checkResult').textContent = text; };
     $('checkTitle').textContent = 'Where it is used';
     $('checkEvery').hidden = true;
@@ -194,20 +194,21 @@ const ScriptDialogs = (() => {
     $('checkList').replaceChildren();
     say('Reading...');
     if (!$('checkDialog').open) $('checkDialog').showModal();
-    const scenes = host.scenes().filter(scene => older.includes(game) ? scene.game === game : game === 'sb3' ? older.includes(scene.game) : !older.includes(scene.game)), results = [];
+    const scenes = nighty ? [...host.scenes(), ...host.definitions()].filter(({ path }) => (ScriptNighty.isLevel(path) || /\.def$/i.test(path)) && (!here || ScriptNighty.reaches(path, here))) : host.scenes().filter(scene => !ScriptNighty.isGame(scene.game)).filter(scene => older.includes(game) ? scene.game === game : !older.includes(scene.game)), results = [];
     for (const { path, handle } of scenes) {
       try {
         const text = new TextDecoder('windows-1252').decode(await (await handle.getFile()).arrayBuffer());
-        if (inScene.test(text)) results.push({ text: path, about: 'Open this scene in its scene editor to see where.' });
+        if (inScene.test(text)) results.push(nighty ? { text: path, about: 'Click to open it in its editor.', action: () => window.open(`${/\.def$/i.test(path) ? 'DefinitionEditor' : 'LevelEditor'}.html${GameFolder.linkTo(path)}`) } : { text: path, about: 'Open this scene in its scene editor to see where.' });
       } catch {
         continue;
       }
       if (mine !== turn) return;
     }
-    const found = await everyScript((parsed, item) => parsed.text.split('\n').flatMap((line, index) => call.test(line) ? [{ text: `${item.path}, line ${index + 1}`, about: line.replace(/\t/g, ' '), action: () => openAt(item, index) }] : []), say);
+    const found = await everyScript((parsed, item) => nighty && here && !ScriptNighty.reaches(item.path, here) ? [] : parsed.text.split('\n').flatMap((line, index) => call.test(line) ? [{ text: `${item.path}, line ${index + 1}`, about: line.replace(/\t/g, ' '), action: () => openAt(item, index) }] : []), say);
     if (!found) return;
     results.push(...found.results);
-    say(results.length ? `${base} is started from ${results.length} ${results.length === 1 ? 'place' : 'places'} in the mod folder.${shortened(results)}` : `Nothing in the mod folder starts ${base}. The original game files or the game itself can still use it.`);
+    const itself = nighty && ScriptNighty.startedBy(base, game);
+    say((itself ? `The game itself starts this script ${itself}. ` : '') + (results.length ? `${base} is started from ${results.length} ${results.length === 1 ? 'place' : 'places'} in the mod folder.${shortened(results)}` : itself ? 'Nothing else in the mod folder starts it.' : `Nothing in the mod folder starts ${base}. The original game files or the game itself can still use it.`));
     show($('checkList'), results);
   }
 
@@ -266,5 +267,8 @@ const ScriptDialogs = (() => {
     ['findDialog', 'checkDialog'].forEach(id => $(id).addEventListener('close', () => { turn++; }));
   }
 
-  return { init, chooseFloor, addCommand, addCondition, check, used, find };
+  // For the pages that only add a command. They do not have the other dialogs.
+  const prepare = options => { host = options; };
+
+  return { init, prepare, chooseFloor, addCommand, addCondition, check, used, find };
 })();

@@ -136,5 +136,5 @@ const SceneImages = (() => {
   const holds = path => library.some(({ kind }) => kind === kindOf(path));
   const list = kind => library.filter(item => item.kind === kind).map(item => gamePath(item.path));
 
-  return { setLibrary, handleOf: path => find(path)?.handle ?? null, has: path => Boolean(find(path)), holds, packed, load, get, preview, list, kindOf, gamePath };
+  return { setLibrary, handleOf: path => find(path)?.handle ?? null, pathOf: path => find(path)?.path ?? null, has: path => Boolean(find(path)), holds, packed, load, get, preview, list, kindOf, gamePath };
 })();

@@ -12,6 +12,11 @@ const SceneHistory = (() => {
     host.update();
   }
 
+  // Everything that happens in one drag is one step.
+  function wait() {
+    timer = setTimeout(() => host.dragging() ? wait() : settle(), PAUSE);
+  }
+
   function touch() {
     if (!timer) {
       undos.push(before);
@@ -19,7 +24,7 @@ const SceneHistory = (() => {
       redos = [];
     }
     clearTimeout(timer);
-    timer = setTimeout(settle, PAUSE);
+    wait();
     host.update();
   }
 

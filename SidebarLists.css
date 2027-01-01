@@ -12,6 +12,11 @@ main > aside #files {
   background: rgb(40, 40, 40);
 }
 main > aside #files option { padding: 3px; }
+main > aside #fileCount { color: rgb(170, 170, 170); }
+#filename { cursor: pointer; overflow-wrap: anywhere; }
+main > aside .importRow { display: flex; gap: 6px; }
+main > aside .importRow button { flex: 1; }
+main > aside #kindFilter { width: 100%; box-sizing: border-box; }
 main > aside .sidebarFilter {
   display: flex;
   align-items: center;

@@ -15,9 +15,9 @@ const SceneAnimation = (() => {
     const idle = modelsOn && SceneMeshes.idleFor(base);
     return idle ? { animation: idle, time: autoTime % idle.duration } : null;
   }
-  function posed(model, element, base = model) {
-    if (!model || !model.bones.length) return model;
-    const layer = layerFor(model, element, base);
+  const posed = (model, element, base = model) => model?.bones.length ? pose(model, layerFor(model, element, base)) : model;
+  // Gives the model as it looks at { animation, time }.
+  function pose(model, layer) {
     if (!layer) return model;
     const previous = poses.get(model);
     if (previous?.animation === layer.animation && previous.time === layer.time) return previous.model;
@@ -108,5 +108,5 @@ const SceneAnimation = (() => {
     modelsToggle.onchange = () => { modelsOn = modelsToggle.checked; restart(); };
     if (spritesOn || modelsOn) restart();
   }
-  return { init, posed, worlds, sceneSprite, omtSprite };
+  return { init, posed, pose, worlds, sceneSprite, omtSprite };
 })();

@@ -37,16 +37,14 @@
   <a href="Editor.html">Back to the AWEsomatron</a>
   <main>
     <aside>
-      <button type="button" data-new="sbt">Create new SBT</button>
-      <button type="button" data-new="txt">Create new TXT</button>
-      <button type="button" data-new="rat">Create new RAT</button>
-      <button type="button" data-new="sb2">Create new SB2</button>
-      <button type="button" data-new="sb3">Create new SB3</button>
-      <button type="button" data-new="sd2">Create new SD2</button>
+      <div class="importRow"><button type="button" id="create">Create new</button><select id="createKind" aria-label="Kind of the new file"><option value="sbt">SBT</option><option value="txt">TXT</option><option value="rat">RAT</option><option value="sb2">SB2</option><option value="sb3">SB3</option><option value="sd2">SD2</option></select></div>
+      <button type="button" id="newNighty" hidden>Create new Nighty Nightmare script</button>
       <button type="button" id="duplicate">New script from duplicate</button>
       <button type="button" id="refresh" title="Look for new and changed files in the mod folder">Refresh</button>
+      <button type="button" id="reload">Reload from disk</button>
       <div class="sidebarFilter"><input type="search" id="findScript" placeholder="Search scripts" aria-label="Search scripts" autocomplete="off"><button type="button" data-clear-sidebar="findScript" aria-label="Clear search">Clear</button></div>
       <select id="files" size="20" aria-label="Scripts"></select>
+      <span id="fileCount"></span>
     </aside>
     <section>
       <strong id="filename"></strong>
@@ -59,6 +57,8 @@
         <button type="button" id="export">Export</button>
         <button type="button" id="find" title="Ctrl+F">Find</button>
         <button type="button" id="check">Check script</button>
+        <button type="button" id="changes" title="What is different from the saved file or from another one" disabled>Changes</button>
+        <button type="button" id="read" title="The whole script in words, with everything that is said">Read through</button>
         <button type="button" id="used">Where it is used</button>
         <button type="button" id="keys">Shortcuts</button>
       </div>
@@ -78,6 +78,7 @@
           <div class="tools">
             <span>Runs in</span>
             <select id="scene" aria-label="Scene the script runs in" title="The scene gives the names, dialogue and floor for the fields. It is not saved in the script."></select>
+            <button type="button" id="openScene" title="Opens this scene in a new tab" disabled>Open scene</button>
           </div>
           <div class="tools">
             <button type="button" id="add" title="Insert">Add command</button>
@@ -85,6 +86,7 @@
             <button type="button" id="copy" title="Ctrl+C">Copy</button>
             <button type="button" id="paste" title="Ctrl+V">Paste</button>
             <button type="button" id="remove" title="Delete">Remove</button>
+            <button type="button" id="turnOff" title="Ctrl+/. Makes notes of the selected commands, so the game skips them but they stay in the script">Turn off</button>
             <button type="button" id="moveUp" title="Alt+Up">Move up</button>
             <button type="button" id="moveDown" title="Alt+Down">Move down</button>
           </div>
@@ -163,9 +165,12 @@
   <script src="SceneView.js"></script>
   <script src="SceneWorld.js"></script>
   <script src="SceneScript.js"></script>
+  <script src="LevelFormat.js"></script>
+  <script src="ScriptNighty.js"></script>
   <script src="ScriptCommands.js"></script>
   <script src="ScriptScenes.js"></script>
   <script src="ScriptDialogs.js"></script>
+  <script src="ChangesWindow.js"></script>
   <script src="ScriptEditor.js"></script>
   <script src="SidebarLists.js"></script>
 </body>

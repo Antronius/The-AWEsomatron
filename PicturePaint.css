@@ -1,0 +1,44 @@
+.paintDialog { box-sizing: border-box; width: 96vw; max-width: none; height: 94vh; max-height: none; padding: 12px; color: rgb(230, 230, 230); border: 1px solid rgb(80, 80, 80); border-radius: 10px; background-color: rgb(40, 40, 40); font: 14px 'Trebuchet MS', 'Lucida Sans Unicode', 'Lucida Grande', 'Lucida Sans', Arial, sans-serif; }
+.paintDialog[open] { display: flex; flex-direction: column; gap: 8px; }
+.paintDialog::backdrop { background-color: rgba(0, 0, 0, 0.6); }
+.paintDialog header { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; }
+.paintDialog h1 { margin: 0; text-align: left; }
+.paintDialog .paintSize, .paintDialog .paintNote, .paintDialog .paintPlace, .paintDialog .paintStatus { color: rgb(180, 180, 180); }
+.paintDialog .paintBody { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 10px; flex: 1; min-height: 0; }
+.paintDialog .paintSide { display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow: auto; }
+.paintDialog .paintMain { display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 0; }
+.paintDialog .tools { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin: 0; }
+.paintDialog .paintBody:has(> .paintPalette:not([hidden])) { grid-template-columns: 200px minmax(0, 1fr) 236px; }
+.paintDialog .paintPalette { display: flex; flex-direction: column; gap: 7px; min-height: 0; overflow: auto; }
+.paintDialog .paintPalette p { margin: 0; text-align: left; color: rgb(180, 180, 180); }
+.paintDialog .paletteGrid { display: grid; grid-template-columns: repeat(16, 1fr); gap: 1px; flex: none; }
+.paintDialog .paletteGrid button { min-width: 0; height: 14px; padding: 0; border: 1px solid rgb(20, 20, 20); border-radius: 2px; }
+.paintDialog .paletteGrid button.unused { background-image: linear-gradient(to bottom right, rgb(128 128 128) 35%, transparent 36%); }
+.paintDialog .paletteGrid button.free { background: linear-gradient(to bottom right, rgb(60, 60, 60) 48%, rgb(220, 60, 60) 48% 56%, rgb(60, 60, 60) 56%); }
+.paintDialog .paletteGrid button[aria-pressed="true"] { outline: 2px solid white; outline-offset: -1px; }
+.paintDialog .tools button[aria-pressed="true"] { border-color: white; background-color: rgb(90, 90, 90); }
+.paintDialog .paintTools { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.paintDialog button, .paintDialog input, .paintDialog select, .paintDialog textarea { box-sizing: border-box; margin: 0; font: inherit; }
+.paintDialog button { padding: 5px 8px; }
+.paintDialog .paintTools button[aria-pressed="true"] { border-color: white; background-color: rgb(90, 90, 90); }
+.paintDialog fieldset { min-width: 0; margin: 0; padding: 6px 8px; border: 1px solid rgb(65, 65, 65); border-radius: 6px; }
+.paintDialog legend { padding: 0 4px; }
+.paintDialog fieldset label { display: block; margin: 2px 0; }
+.paintDialog fieldset input[type="range"], .paintDialog textarea, .paintDialog fieldset select { width: 100%; }
+.paintDialog fieldset input[type="number"], .paintDialog .paintPanel input[type="number"] { width: 80px; padding: 4px; }
+.paintDialog input[type="checkbox"] { width: auto; }
+.paintDialog input[type="color"] { width: 60px; height: 28px; padding: 2px; vertical-align: middle; }
+.paintDialog :is([name="code"], [name="entryCode"]) { width: 76px; padding: 4px; }
+.paintDialog select { width: auto; padding: 5px; }
+.paintDialog .paintColours { display: flex; flex-wrap: wrap; gap: 2px; max-height: 190px; margin-top: 6px; overflow: auto; }
+.paintDialog .paintColours button { width: 19px; height: 19px; min-width: 0; padding: 0; border: 1px solid rgb(20, 20, 20); border-radius: 3px; }
+.paintDialog .paintColours button[aria-pressed="true"] { outline: 2px solid white; outline-offset: -1px; }
+.paintDialog .paintHint { margin: 0; color: rgb(180, 180, 180); text-align: left; }
+.paintDialog .paintPanel { padding: 6px 8px; border: 1px solid rgb(110, 110, 110); border-radius: 6px; }
+.paintDialog .paintPanel label { display: flex; gap: 5px; align-items: center; }
+.paintDialog .paintPanel output { min-width: 34px; }
+.paintDialog .paintView { flex: 1; width: 100%; min-height: 120px; border-radius: 6px; background-color: rgb(28, 28, 28); outline: none; touch-action: none; }
+.paintDialog .paintView:focus-visible { box-shadow: 0 0 0 1px rgb(110, 110, 110); }
+.paintDialog .paintZoom { min-width: 46px; text-align: center; }
+.paintDialog [hidden] { display: none; }
+@media (max-width: 800px) { .paintDialog .paintBody, .paintDialog .paintBody:has(> .paintPalette:not([hidden])) { grid-template-columns: 1fr; overflow: auto; } .paintDialog .paintView { min-height: 50vh; } }

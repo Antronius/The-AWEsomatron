@@ -72,7 +72,7 @@ const SceneMeshes = (() => {
     }
     for (const texture of result.textures) {
       const hit = known.find(entry => stem(entry.name) === stem(texture.name));
-      if (!hit?.canvas || texture.read && result.kind !== 'grn') continue;
+      if (!hit?.canvas) continue;
       try {
         const { width, height, data } = ModelImage.readCanvas(hit.canvas.data);
         Object.assign(texture, { width, height, read: () => data });
@@ -715,5 +715,5 @@ const SceneMeshes = (() => {
     ctx.drawImage(surface, left, top);
     return box;
   }
-  return { setLibrary, onReady, extent, beginFrame, clearDepth, bindLightingToggle, draw, drawCharacter, chooseOutfit, orient, attachment, chooseBone, drawSkeleton, ready, idleFor, model: get, animationFiles: () => models.map(item => item.path) };
+  return { setLibrary, onReady, extent, beginFrame, clearDepth, bindLightingToggle, draw, drawCharacter, chooseOutfit, orient, attachment, chooseBone, drawSkeleton, ready, idleFor, model: get, pathOf: reference => resolve(reference)?.path ?? null, animationFiles: () => models.map(item => item.path) };
 })();
