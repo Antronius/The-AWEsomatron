@@ -9,6 +9,6 @@ Scooby Doo 2: Monsters Unleashed
 
 Note: This tool only works in Chrome, Opera, and Edge. Firefox and Safari are unfortunately not supported right now.
 
-Current update: V2.
+Current update: V3.
 
 AI was used for asssistance with bugfixing, very advanced code, and polishing up some stuff.
