@@ -1,0 +1,29 @@
+/* Used by the Level Editor and the Definition Editor, after the styles of the scene editors. */
+#cell { min-height: 1.2em; color: rgb(180, 180, 180); font-size: 13px; text-align: left; }
+#hint { text-align: left; color: rgb(180, 180, 180); }
+.viewFocus #view { aspect-ratio: auto; height: 68vh; }
+.viewFocus #tagBox { height: calc(68vh + 170px); }
+#snap, #brushSize { width: 64px; padding: 5px; }
+#layers label { display: flex; gap: 5px; align-items: center; }
+#wallTools[hidden], #openModel[hidden] { display: none; }
+#wallLegend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; }
+#fields .heading { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+#fields .control > input[type="number"] { flex: 1 1 60px; width: 60px; min-width: 0; }
+#fields .row > span { overflow-wrap: anywhere; }
+.missing { color: rgb(255, 200, 100); }
+.about { color: rgb(170, 170, 170); }
+.control.wide > .missing, .control.wide > .about { flex-basis: 100%; }
+.pressed { border-color: rgb(120, 170, 230); background-color: rgb(50, 80, 120); }
+
+#addDialog, #fileDialog { width: min(900px, 94vw); }
+.chooser { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 12px; }
+.chooser select, .chooser canvas { width: 100%; box-sizing: border-box; }
+.chooser canvas, #picture { background-color: black; }
+.chooser p, #pictureTitle { overflow-wrap: anywhere; }
+.chooser p { text-align: left; }
+#picture { display: block; max-width: 100%; }
+dialog .tools input, dialog .tools select { width: auto; margin: 0; }
+
+@media (max-width: 700px) {
+  .chooser { grid-template-columns: minmax(0, 1fr); }
+}

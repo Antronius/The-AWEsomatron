@@ -251,5 +251,5 @@ const OMTSceneFormat = (() => {
     ...(scene.elements.filter(({ tag }) => tag === 'GRID').length < 2 ? ['GRID'] : [])
   ];
 
-  return { isFloor, floorsOf, isStairs, parse, build, create, insert, upgrade, isOld, allowed, clean, gameOf, fieldsOf, GAMES, HEADER, FLAT, BOXED, AREAS, LIMIT: TEXT - 1 };
+  return { isFloor, floorsOf, isStairs, parse, build, create, insert, upgrade, isOld, allowed, clean, gameOf, fieldsOf, GAMES, DEFAULTS, HEADER, FLAT, BOXED, AREAS, LIMIT: TEXT - 1 };
 })();

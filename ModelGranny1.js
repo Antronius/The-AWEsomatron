@@ -91,5 +91,5 @@ const ModelGranny1 = (() => {
     return join([magic, bytesOf([FIRST, 3, check(list), 0, start - 0x40, 0, 0, 0]), list, ...parts]);
   }
 
-  return { version: 50, isGranny1, read, write, join, bytesOf, textTable, numbers, floats, all, one };
+  return { version: 56, isGranny1, read, write, join, bytesOf, textTable, numbers, floats, all, one };
 })();

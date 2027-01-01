@@ -39,6 +39,7 @@ const OMTSceneCombine = (() => {
   function show() {
     $('combineSave').disabled = !open?.handle || !edited;
     $('combineExport').disabled = $('combineReset').disabled = !open;
+    $('combineAdd').disabled = !open || !CombineProgram.canAdd(open.bytes, 'scn') || values.recipes.filter(({ added }) => added).length >= CombineProgram.MOST;
     if (!open) return $('combineList').replaceChildren();
     $('combineItems').replaceChildren(...itemNames().map(name => new Option(name)));
     $('combineComments').replaceChildren(...OMTSceneText.list('comment').filter(id => /^h/i.test(id)).map(value => Object.assign(make('option'), { value, label: `${value} ${OMTSceneText.quote('comment', value, '', 60)}` })));
@@ -51,7 +52,13 @@ const OMTSceneCombine = (() => {
         warning.textContent = warningFor(recipe, i);
         speech.textContent = OMTSceneProgram.problem(recipe) ? '' : sentence(recipe);
       });
-      return make('div', { className: 'entry' }, make('strong', { textContent: `Combination ${i + 1}` }),
+      const remove = make('button', { type: 'button', textContent: 'Remove', hidden: !recipe.added });
+      remove.onclick = () => {
+        values.recipes.splice(i, 1);
+        edited = true;
+        show();
+      };
+      return make('div', { className: 'entry' }, make('div', { className: 'recipeTitle' }, make('strong', { textContent: `Combination ${i + 1}${recipe.added ? ' (added)' : ''}` }), remove),
         make('div', { className: 'recipe' }, ...pair(recipe.items), edit('New item', recipe.result, value => { recipe.result = value; })),
         ...(recipe.other ? [make('div', { className: 'recipe' }, ...pair(recipe.other), make('span', { textContent: 'The same new item' }))] : []),
         make('div', { className: 'recipe name' }, make('span', { textContent: 'Name the player sees' }), edit('Name the player sees', recipe.title, value => { recipe.title = value; }, { list: null })), warning, speech);
@@ -71,11 +78,21 @@ const OMTSceneCombine = (() => {
     refresh();
   }
 
+  function addRecipe() {
+    values.recipes.push({ items: ['', ''], result: '', title: '', other: null, added: true });
+    edited = true;
+    show();
+    // The last box is the comment for items that do not fit together.
+    const entry = $('combineList').children[values.recipes.length - 1];
+    entry.scrollIntoView({ block: 'nearest' });
+    entry.querySelector('input').focus();
+  }
+
   async function use(program) {
     open = program;
     values = structuredClone(program.values);
     edited = false;
-    $('combineInfo').textContent = `${program.path}, SpongeBob SquarePants: Employee of the Month. ${program.handle ? '' : 'This file is outside the mod folder, so use Export to save it. '}The game has ${values.recipes.length} built-in combinations. Leave both items empty to turn one off.`;
+    $('combineInfo').textContent = `${program.path}, SpongeBob SquarePants: Employee of the Month. ${program.handle ? '' : 'This file is outside the mod folder, so use Export to save it. '}The game has ${values.recipes.filter(({ added }) => !added).length} built-in combinations. Leave both items empty to turn one off. ${CombineProgram.canAdd(program.bytes, 'scn') ? 'You can also add new ones.' : 'No new ones can be added to this version of the EXE.'}`;
     show();
   }
 
@@ -139,7 +156,7 @@ const OMTSceneCombine = (() => {
   }
 
   function reset() {
-    if (!confirm('Put back the original combinations of the game? Nothing is saved until you click Save.')) return;
+    if (!confirm('Put back the original combinations of the game? The ones you added are removed too. Nothing is saved until you click Save.')) return;
     const { recipes, wrong } = OMTSceneProgram.originals();
     Object.assign(values, { recipes, wrong });
     edited = true;
@@ -151,6 +168,7 @@ const OMTSceneCombine = (() => {
     $('combineSave').onclick = save;
     $('combineExport').onclick = exportFile;
     $('combineReset').onclick = reset;
+    $('combineAdd').onclick = addRecipe;
     $('combineOpen').onclick = () => { if (canLeave()) $('combineInput').click(); };
     $('combineInput').onchange = async () => {
       const [chosen] = $('combineInput').files;

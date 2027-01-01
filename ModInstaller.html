@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Mod Installer</title>
+  <link rel="stylesheet" href="Styles.css">
+  <link rel="stylesheet" href="SceneEditorsBase.css">
+  <link rel="stylesheet" href="SceneEditorsShared.css">
+  <link rel="stylesheet" href="ModPages.css">
+</head>
+<body>
+  <h1>Mod Installer</h1>
+  <a href="Editor.html">Back to the AWEsomatron</a>
+  <main class="mods">
+    <section>
+      <div class="panel">
+        <strong>The game</strong>
+        <p id="gameInfo">Choose the folder of the game that you want to play with mods.</p>
+        <div class="tools">
+          <button type="button" id="choose">Choose the game folder</button>
+          <select id="games" aria-label="Game" hidden></select>
+        </div>
+      </div>
+      <div class="panel" id="modsBox" hidden>
+        <strong>Mods</strong>
+        <p>Add .awm files with the button, or drop them on this page. When two mods change the same file, the lower one in the list is used. Different pictures and sounds in the same OMT file go together.</p>
+        <div id="mods"></div>
+        <div class="tools">
+          <button type="button" id="add">Add mods</button>
+          <button type="button" id="none">Turn all off</button>
+          <button type="button" id="repair" title="Looks whether every file of the mods is still as it was installed">Check and repair</button>
+          <button type="button" id="apply" class="main">Apply</button>
+          <input type="file" id="input" accept=".awm,.zip" multiple hidden aria-label="Mods">
+        </div>
+        <p id="pending"></p>
+      </div>
+    </section>
+  </main>
+  <p id="status" role="status"></p>
+
+  <script src="GameFolder.js"></script>
+  <script src="LevelFiles.js"></script>
+  <script src="InfoProgram.js"></script>
+  <script src="SpeakerProgram.js"></script>
+  <script src="CombineProgram.js"></script>
+  <script src="SceneCombine.js"></script>
+  <script src="OMTSceneProgram.js"></script>
+  <script src="ModFile.js"></script>
+  <script src="PictureFiles.js"></script>
+  <script src="ModOMT.js"></script>
+  <script src="ModProgram.js"></script>
+  <script src="ModInstall.js"></script>
+  <script src="ModInstaller.js"></script>
+</body>
+</html>

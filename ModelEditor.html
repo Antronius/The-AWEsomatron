@@ -33,20 +33,23 @@
     #gameList .row { grid-template-columns: auto minmax(0, 1fr) auto; }
     #gameList .row + .check { margin: -4px 0 10px; }
     #gameList input[type="checkbox"] { width: auto; }
-    #fileCount { color: rgb(170, 170, 170); }
+    .finder { padding: 2px 6px; border-color: transparent; background: none; text-align: left; overflow-wrap: anywhere; }
+    .marked > .finder { border-color: rgb(255, 215, 50); color: rgb(255, 225, 120); }
     .surfaceControls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 10px; }
     .surfaceControls input[type="range"] { width: 110px; }
   </style>
   <link rel="stylesheet" href="SidebarLists.css">
+  <link rel="stylesheet" href="PicturePaint.css">
 </head>
-<body data-version="50">
+<body data-version="56">
   <h1>Model Editor</h1>
   <a href="Editor.html">Back to the AWEsomatron</a>
   <main>
     <aside>
-      <button type="button" id="import" title="GLB, FBX, GR2 or GRN. You can also pick the pictures of an FBX file, or drop the files anywhere on this page.">Open a file from the computer</button>
+      <button type="button" id="import" title="GLB, FBX, GR2, GRN or PRO. You can also pick the pictures of an FBX file, or drop the files anywhere on this page.">Open a file from the computer</button>
       <button type="button" id="refresh" title="Look for new and changed files in the mod folder">Refresh</button>
-      <input type="file" id="picker" accept=".glb,.fbx,.gr2,.grn,.omt,.png,.jpg,.jpeg,.bmp,.tga" multiple hidden>
+      <button type="button" id="reload">Reload from disk</button>
+      <input type="file" id="picker" accept=".glb,.fbx,.gr2,.grn,.pro,.omt,.png,.jpg,.jpeg,.bmp,.tga" multiple hidden>
       <input type="file" id="newPicture" accept=".png,.jpg,.jpeg,.bmp,.tga" hidden>
       <div class="sidebarFilter"><input type="search" id="findModel" placeholder="Search models" aria-label="Search models" autocomplete="off"><button type="button" data-clear-sidebar="findModel" aria-label="Clear search">Clear</button></div>
       <select id="kind" aria-label="Which files to list" autocomplete="off">
@@ -57,6 +60,7 @@
       </select>
       <select id="files" size="20" aria-label="Models and animations"></select>
       <span id="fileCount"></span>
+      <button type="button" id="convertListed" title="Makes a ZIP file with every GR2, GRN and PRO model in the list above">Convert the listed models to GLB</button>
     </aside>
     <section>
       <strong id="filename"></strong>
@@ -68,12 +72,23 @@
         <button type="button" id="toFBX">Convert to FBX</button>
         <button type="button" id="toGR2" title="Granny 2">Convert to GR2</button>
         <button type="button" id="toGRN" title="Granny 1">Convert to GRN</button>
+        <button type="button" id="toPRO" title="For Operation Krabby Patty">Convert to PRO</button>
         <button type="button" id="front">Reset the view</button>
+        <select id="angle" aria-label="View from" title="Or press 1 to 6 in the picture" autocomplete="off">
+          <option value="">View from...</option>
+          <option value="front">Front</option>
+          <option value="back">Back</option>
+          <option value="left">Its left side</option>
+          <option value="right">Its right side</option>
+          <option value="above">Above</option>
+          <option value="below">Below</option>
+        </select>
         <button type="button" id="snap" title="A PNG of the model as you see it now, with a see-through background">Save as picture</button>
+        <button type="button" id="film" title="A video of the animation as you see it now. Without an animation it films one turn, if Turn around is on.">Save as video</button>
       </div>
       <div id="boxes">
         <div class="panel" id="viewBox">
-          <canvas id="view" tabindex="0" aria-label="3D view" title="Drag to turn, right-drag to move, scroll to zoom"></canvas>
+          <canvas id="view" tabindex="0" aria-label="3D view" title="Drag to turn, right-drag to move, scroll to zoom, click to find a part"></canvas>
           <div class="tools">
             <span>Animation</span>
             <button type="button" id="previousAnimation" title="Previous animation">Previous</button>
@@ -145,7 +160,6 @@
     </section>
   </main>
   <p id="status"></p>
-  <p id="version" style="opacity: 0.6"></p>
 
   <dialog id="shareDialog">
     <h1 id="shareTitle"></h1>
@@ -166,6 +180,29 @@
       <button type="button" id="shareSaveAs">Save as</button>
       <button type="button" id="shareDownload">Download</button>
       <button type="button" id="shareClose">Close</button>
+    </div>
+  </dialog>
+
+  <dialog id="lookDialog">
+    <h1>Add a picture</h1>
+    <div class="row">
+      <label for="lookFor">What it is for</label>
+      <select id="lookFor" autocomplete="off"></select>
+    </div>
+    <div class="row">
+      <label for="lookName">Name</label>
+      <input type="text" id="lookName" maxlength="31" autocomplete="off">
+    </div>
+    <div class="row">
+      <label for="lookFrom">Start from</label>
+      <select id="lookFrom" autocomplete="off"></select>
+    </div>
+    <p id="lookText" class="warning"></p>
+    <input type="file" id="lookPicture" accept=".png,.jpg,.jpeg,.bmp,.tga" hidden>
+    <div class="tools">
+      <button type="button" id="lookPaint">Paint it</button>
+      <button type="button" id="lookFile">Use a picture file...</button>
+      <button type="button" id="lookClose">Close</button>
     </div>
   </dialog>
 
@@ -221,6 +258,13 @@
   <script src="ModelFBX.js"></script>
   <script src="ModelView.js"></script>
   <script src="ModelGame.js"></script>
+  <script src="ModelVideo.js"></script>
+  <script src="OPKPictures.js"></script>
+  <script src="ImageTools.js"></script>
+  <script src="PaintTools.js"></script>
+  <script src="PicturePaint.js"></script>
+  <script src="OPKProgram.js"></script>
+  <script src="ModelPRO.js"></script>
   <script src="ModelEditor.js"></script>
   <script src="SidebarLists.js"></script>
 </body>

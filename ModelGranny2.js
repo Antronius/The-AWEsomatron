@@ -341,5 +341,5 @@ const ModelGranny2 = (() => {
     return { type, count, bytes };
   }
 
-  return { version: 50, isGranny2, read, write, columns, block, sizeOf, encodeText, checksum };
+  return { version: 56, isGranny2, read, write, columns, block, sizeOf, encodeText, checksum };
 })();

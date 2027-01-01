@@ -446,5 +446,5 @@ const ModelFBX = (() => {
     return scene;
   }
 
-  return { version: 50, isFBX, write, read };
+  return { version: 56, isFBX, write, read };
 })();

@@ -1,0 +1,37 @@
+/* Used by the Mod Packer and the Mod Installer, after the styles of the scene editors. */
+main.mods { display: block; max-width: 1100px; margin: 0 auto; }
+main.mods > section { display: flex; flex-direction: column; gap: 12px; }
+main.mods .panel { height: auto; }
+main.mods p { margin: 0; text-align: left; overflow-wrap: anywhere; }
+main.mods small { color: rgb(180, 180, 180); overflow-wrap: anywhere; }
+main.mods .warn { color: rgb(255, 200, 100); }
+main.mods [hidden] { display: none !important; }
+main.mods button.main { padding: 10px 22px; font-weight: bold; background-color: rgb(45, 95, 60); }
+main.mods button.main:disabled { background-color: rgb(50, 50, 50); }
+main.mods input[type="checkbox"] { width: auto; margin: 0; }
+#about { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 12px; }
+#about .fields { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 8px; align-items: center; }
+#about .fields input, #about .fields textarea { box-sizing: border-box; width: 100%; margin: 0; }
+#about textarea { min-height: 90px; resize: vertical; }
+#pictureBox { display: flex; flex-direction: column; gap: 6px; align-items: center; }
+#pictureBox img { max-width: 220px; max-height: 150px; border-radius: 6px; }
+#changes { max-height: 52vh; overflow: auto; border: 1px solid rgb(60, 60, 60); border-radius: 6px; }
+#changes label { display: grid; grid-template-columns: auto 70px minmax(0, 1fr) auto; gap: 10px; align-items: center; margin: 0; padding: 4px 8px; }
+#changes label:nth-child(even) { background-color: rgb(46, 46, 46); }
+#changes span { overflow-wrap: anywhere; text-align: left; }
+#changes .kind { color: rgb(150, 200, 255); }
+#changes .kind.missing { color: rgb(255, 160, 140); }
+#changes .kind.new { color: rgb(150, 225, 150); }
+#mods { display: flex; flex-direction: column; gap: 8px; }
+#mods .mod { display: grid; grid-template-columns: auto 120px minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 10px; border-radius: 8px; background-color: rgb(50, 50, 50); }
+#mods .mod.off { opacity: 0.6; }
+#mods .mod > div { display: flex; flex-direction: column; gap: 4px; text-align: left; }
+#mods .mod img { width: 120px; max-height: 90px; object-fit: contain; border-radius: 4px; }
+#mods .mod .tools { flex-direction: row; flex-wrap: nowrap; }
+#mods details { padding: 4px 8px; margin: 0; }
+#mods details[open] > summary { margin-bottom: 4px; }
+#mods .text { white-space: pre-wrap; max-height: 120px; overflow: auto; }
+body.dropping main.mods { outline: 3px dashed rgb(120, 170, 255); outline-offset: 8px; }
+@media (max-width: 800px) {
+  #about, #mods .mod { grid-template-columns: minmax(0, 1fr); }
+}

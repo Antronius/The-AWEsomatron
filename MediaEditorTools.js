@@ -49,7 +49,7 @@ const MediaEditorTools = (() => {
             list.append(button);
           });
         } catch (error) {
-          if (request === version) message.textContent = error.message;
+          if (request === version) message.textContent = error.name === 'NotFoundError' ? `${parts.join('/')} does not exist yet. It is made when you save.` : error.message;
         }
       }
       find('.up').onclick = () => {
@@ -79,6 +79,11 @@ const MediaEditorTools = (() => {
         dialog.close();
       };
       find('.cancel').onclick = () => dialog.close();
+      input.onkeydown = event => {
+        if (event.key !== 'Enter') return;
+        event.preventDefault();
+        find('.use').click();
+      };
       dialog.addEventListener('close', () => { version++; dialog.remove(); resolve(result); }, { once: true });
       document.body.append(dialog);
       dialog.showModal();
@@ -114,12 +119,20 @@ const MediaEditorTools = (() => {
     group.entries.splice(group.entries.indexOf(entry), 1);
   }
 
-  function renameEntry(entry) {
-    const name = prompt('Name inside the OMT:', entry.name)?.trim();
-    if (!name) return false;
+  // Asks for the name of an entry. "others" are the entries of the same type it must not clash with.
+  function askName(initial, others) {
+    const name = prompt('Name inside the OMT:', initial)?.trim();
+    if (!name) return null;
     if (name.length > 255 || Array.from(name).some(c => c.charCodeAt(0) > 255)) {
       throw new Error('Use up to 255 characters supported by the OMT name format.');
     }
+    if (others.some(other => other.name.toLowerCase() === name.toLowerCase())) throw new Error(`${name} is already in this OMT.`);
+    return name;
+  }
+
+  function renameEntry(entry, others) {
+    const name = askName(entry.name, others.filter(other => other !== entry));
+    if (!name || name === entry.name) return false;
     entry.name = name;
     return true;
   }
@@ -140,7 +153,7 @@ const MediaEditorTools = (() => {
     const writable = await handle.createWritable();
     await writable.write(bytes);
     await writable.close();
-    return { path, name, handle };
+    return { path, name, handle, time: await GameFolder.changedAt(handle) };
   }
 
   function zipFiles(files) {
@@ -208,5 +221,70 @@ const MediaEditorTools = (() => {
     return new Blob([...local, ...central, end], { type: 'application/zip' });
   }
 
-  return { choosePath, removeEntry, renameEntry, saveCopy, zipFiles };
+  // Undo for the Graphic and Audio Editors. An open file keeps a copy of its content after every change, and the data itself is shared because it is never changed in place.
+  const copyOf = ({ omt, bytes }) => omt
+    ? { omt: { tail: omt.tail, groups: omt.groups.map(group => ({ ...group, entries: group.entries.map(entry => ({ ...entry })) })) } }
+    : { bytes };
+
+  function track(file) {
+    const now = copyOf(file);
+    return Object.assign(file, { past: [], future: [], now, saved: file.handle ? now : null });
+  }
+
+  function keepChange(file) {
+    file.past.push(file.now);
+    if (file.past.length > 50) file.past.shift();
+    file.future = [];
+    file.now = copyOf(file);
+  }
+
+  function step(file, redo) {
+    const [from, to] = redo ? [file.future, file.past] : [file.past, file.future];
+    if (!from.length) return false;
+    to.push(file.now);
+    file.now = from.pop();
+    Object.assign(file, copyOf(file.now));
+    return true;
+  }
+
+  // Files dropped on "zone" go to "use". Dropped anywhere else they do nothing, because the browser would leave the page to show them.
+  function takeDrops(zone, use) {
+    document.addEventListener('dragover', event => {
+      if (!event.dataTransfer.types.includes('Files')) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = zone.contains(event.target) ? 'copy' : 'none';
+    });
+    document.addEventListener('drop', event => {
+      if (!event.dataTransfer.types.includes('Files')) return;
+      event.preventDefault();
+      const [source] = event.dataTransfer.files;
+      if (source && zone.contains(event.target) && !document.querySelector('dialog[open]')) use(source);
+    });
+  }
+
+  const extensionOf = name => name.split('.').pop().toLowerCase();
+
+  // The list of kinds that a file can be imported as. The last choice is kept for the next time.
+  function listImports(select, kinds, setting) {
+    select.replaceChildren(...kinds.map(kind => new Option(kind.toUpperCase(), kind)));
+    try {
+      const last = localStorage.getItem(setting);
+      if (kinds.includes(last)) select.value = last;
+    } catch { /* The browser does not keep settings. */ }
+    select.addEventListener('change', () => {
+      try { localStorage.setItem(setting, select.value); } catch { /* As above. */ }
+    });
+  }
+
+  // The kinds of files in the list, to show only one of them.
+  function listKinds(select, files) {
+    const counts = new Map(), before = select.value;
+    for (const { path } of files) counts.set(extensionOf(path), (counts.get(extensionOf(path)) ?? 0) + 1);
+    select.replaceChildren(new Option('Every kind', ''), ...[...counts].sort(([a], [b]) => a.localeCompare(b)).map(([kind, count]) => new Option(`${kind.toUpperCase()} (${count})`, kind)));
+    select.value = counts.has(before) ? before : '';
+  }
+
+  const isKind = (select, path) => !select.value || extensionOf(path) === select.value;
+
+  return { listImports, listKinds, isKind, choosePath, removeEntry, renameEntry, saveCopy, zipFiles, askName, track, keepChange, step, takeDrops };
 })();

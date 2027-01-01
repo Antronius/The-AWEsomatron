@@ -1,0 +1,32 @@
+/* The OPK Editor also uses the styles of the Level Editor. */
+#typesDialog { width: min(1050px, 95vw); }
+#exeDialog { width: min(760px, 94vw); }
+.typeBox { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); gap: 12px; }
+.typeBox select { width: 100%; box-sizing: border-box; margin: 0; }
+#typePreview { display: block; max-width: 100%; margin: 0 auto 8px; background-color: rgb(70, 100, 110); }
+#typeFrames, #exeList { overflow: auto; padding-right: 6px; }
+#typeFrames { max-height: 32vh; }
+#exeList { max-height: 50vh; margin: 8px 0; }
+#typeResult, #exeResult { min-height: 1.3em; text-align: left; }
+#exeDialog > p { text-align: left; }
+#typeSearch, #exeSearch { flex: 1 1 200px; }
+.frame { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 5px 0; }
+.frame input[type="text"] { flex: 1 1 130px; min-width: 0; margin: 0; }
+.frame canvas { background-color: rgb(70, 100, 110); }
+.frame .grow { flex: 1 1 130px; }
+.frame select { width: auto; margin: 0; }
+.frame button { margin: 0; }
+#typeFrames:has(.moves) { max-height: 58vh; }
+.frame input[type="number"] { width: 110px; margin: 0; }
+.moves { width: 100%; border-collapse: collapse; margin-top: 8px; }
+.moves td, .moves th { padding: 3px 6px 3px 0; text-align: left; }
+.moves input { width: 100%; box-sizing: border-box; margin: 0; }
+#typePreview[hidden], .typeBox .row[hidden] { display: none; }
+#spriteNote { display: block; margin: 0 0 8px; overflow-wrap: anywhere; }
+#saveExe[hidden] { display: none; }
+#typesDialog .check input { width: auto; margin: 0; }
+
+@media (max-width: 760px) {
+  .typeBox { grid-template-columns: minmax(0, 1fr); }
+}
+#exeAdd p { text-align: left; }

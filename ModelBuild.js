@@ -292,5 +292,5 @@ const ModelBuild = (() => {
     return ModelGranny1.write({ magic: Uint8Array.from(MAGIC.match(/../g), pair => parseInt(pair, 16)), about: [textTable(EXPORTED), node(0x1003, null, [node(0x1001, [1, 2, 3], [node(0x1002, real([0, 0, 0, ...axes]))]), node(0x1000, [2, 4, 3, 5])])], main, texts });
   }
 
-  return { version: 50, powerOf, prepare, onlyMoving, withoutStill, isDrawn, toGranny2, toGranny1, boneBoxes };
+  return { version: 56, powerOf, prepare, onlyMoving, withoutStill, isDrawn, toGranny2, toGranny1, boneBoxes };
 })();

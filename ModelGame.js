@@ -40,10 +40,42 @@ const ModelGame = (() => {
     return second && at >= 0.025 && at < 0.125 ? 'blink2' : 'blink';
   }
 
+  // Scooby-Doo 2 and Battle for Bikini Bottom look for the name of a picture with a letter after it: B for look 1, C for look 2 and so on (433F20 in Scooby.exe, 45FB80 in sb3.exe).
+  const letterOf = number => String.fromCharCode(65 + number);
+  function lettersFor(textures, looks) {
+    const sets = new Map();
+    for (let number = 1; number < 26; number++) {
+      const found = new Map();
+      textures.forEach((texture, i) => {
+        const look = looks.find(({ name }) => name === ModelImage.stem(texture.name) + letterOf(number));
+        if (look) found.set(i, look);
+      });
+      if (found.size) sets.set(letterOf(number), found);
+    }
+    return sets;
+  }
+
+  // Pictures that the script command animtex shows after each other: smoke01, smoke02 and so on.
+  function reelsFor(looks) {
+    const reels = new Map();
+    for (const { name } of looks) {
+      const title = name.match(/^(.*\D)01$/)?.[1], pictures = [];
+      if (!title) continue;
+      for (let look, i = 1; (look = looks.find(other => other.name === title + String(i).padStart(2, '0'))); i++) pictures.push(look);
+      if (pictures.length > 1) reels.set(title, pictures);
+    }
+    return reels;
+  }
+
+  // Pictures that seem to be made for blinking, but have a name that the game does not ask for.
+  const missedBlinks = looks => looks.some(({ name }) => name === 'blink') ? [] : looks.filter(({ name }) => /blin?k$/i.test(name)).map(({ name }) => name);
+
   function readFlips(text) {
     const flips = { name: '', replace: '', frames: 0, speed: 0 };
-    for (const line of text.split(/\r?\n/)) {
-      if (line.length <= 5) break;
+    const lines = text.split(/\r?\n/);
+    for (const [i, line] of lines.entries()) {
+      // The game stops at a line of 5 letters or less, and it counts the line ending too.
+      if (line.length + (i < lines.length - 1) <= 5) break;
       const [key, value = ''] = line.split(/[ \t]+/).filter(Boolean), title = key?.toLowerCase();
       if (title === 'name' || title === 'replace') flips[title] = value;
       else if (title === 'frames') flips.frames = parseInt(value, 10) || 0;
@@ -208,5 +240,5 @@ const ModelGame = (() => {
     return ModelGranny2.write(file);
   }
 
-  return { version: 50, readFlips, flipsOf, guessFlips, isWink, winkAt, looksFor, mend, withTracks, rolesFor, blinksWith, isBlink, paintsFor, fitted, withPicture };
+  return { version: 56, readFlips, flipsOf, guessFlips, isWink, winkAt, looksFor, mend, withTracks, rolesFor, blinksWith, isBlink, paintsFor, letterOf, lettersFor, reelsFor, missedBlinks, fitted, withPicture };
 })();

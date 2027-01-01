@@ -3,8 +3,6 @@ const OMTSceneView = (() => {
   const LAYERS = [['background', 'Background'], ['objects', '2D objects'], ['animations', '2D animations'], ['hotspots', 'Hotspots'], ['models', '3D elements'], ['previews', 'Model previews'], ['bones', 'Selected model bones'], ['points', 'Start points'], ['floor', 'Walkable floor'], ['names', '3D names']];
   const VIEWS = [['game', 'Game camera'], ['free', 'Free view'], ['top', 'From above'], ['front', 'From the front'], ['side', 'From the side']];
   const SIZES = { CHAR: [90, 200, 90], ITEM: [50, 50, 50], TRIG: [70, 70, 70], LITE: [40, 40, 40] };
-  for (const tag of OMTSceneBFBB.objects) SIZES[tag] = [55, 80, 55];
-  for (const tag of OMTSceneBFBB.edges) SIZES[tag] = [35, 35, 35];
   const COLORS = { CHAR: '255 190 90', PLAYER: '120 220 120', ITEM: '255 130 180', TRIG: '190 140 255', LITE: '255 240 120', SPOT: '255 80 80', SQRX: '255 80 80', NPCX: '255 190 90', PCXX: '120 220 120', PIEC: '255 130 180', SNAK: '130 220 255', SUBX: '130 220 255' };
   const shown = { background: true, objects: true, animations: true, hotspots: true, models: true, previews: true, bones: false, points: false, floor: false, names: true };
   const AXES = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
@@ -27,7 +25,7 @@ const OMTSceneView = (() => {
   function layerOf(element) {
     if (area(element)) return 'hotspots';
     if (element.tag === 'ANIM' || element.tag === 'BINK') return 'animations';
-    if (element.tag === '2DOB') return /^background$/i.test(element.name ?? '') ? 'background' : 'objects';
+    if (flat(element)) return /^background$/i.test(element.name ?? '') ? 'background' : 'objects';
     return boxed(element) || solid(element) ? 'models' : null;
   }
 
@@ -68,7 +66,7 @@ const OMTSceneView = (() => {
   };
   const scaleAt = (cam, depth) => cam.ortho ?? cam.k / depth;
   const toScreen = (cam, [x, y, depth]) => ({ x: WIDTH / 2 + x * scaleAt(cam, depth), y: HEIGHT / 2 - y * scaleAt(cam, depth), depth });
-  const at3D = ({ x, y, z, tag }) => [x, y ?? (OMTSceneBFBB.edges.has(tag) ? floorHeight() : 0), z];
+  const at3D = ({ x, y, z }) => [x, y ?? 0, z];
 
   function project(cam, point) {
     const seen = toCamera(cam, point);
@@ -162,7 +160,7 @@ const OMTSceneView = (() => {
     return host.scene().elements.map((element, i) => ({ element, i, layer: layerOf(element) }))
       .filter(({ element, layer }) => layer && !hidden.has(element) && shown[layer])
       .filter(({ element }) => view === 'game' || solid(element))
-      .filter(({ element }) => element.tag !== 'LITE' || element.on || element === host.selected())
+      .filter(({ element }) => element.tag !== 'LITE' || element.on || element === marked())
       .map(item => ({ ...item, at: view === 'game' ? order(item.element) : -toCamera(camera(), at3D(item.element))[2] }))
       .sort((a, b) => a.at - b.at || a.i - b.i)
       .map(({ element }) => element);
@@ -213,7 +211,7 @@ const OMTSceneView = (() => {
     g.strokeStyle = rgb('SPOT', 1);
     g.fillRect(x, y, w, h);
     g.strokeRect(x, y, w, h);
-    label(element.description || 'Hotspot', x + w / 2, y + h / 2 + 4);
+    label(element.description || OMTSceneFields.TYPES[element.tag][0], x + w / 2, y + h / 2 + 4);
   }
 
   function drawShape(shape, color, turned) {
@@ -272,20 +270,20 @@ const OMTSceneView = (() => {
     };
   }
   function drawModel(element, cam) {
-    if (shown.previews && cam && element.name && !OMTSceneBFBB.edges.has(element.tag) && element.tag !== 'LITE') {
+    if (shown.previews && cam && element.name && element.tag !== 'LITE') {
       const transform = SceneMeshes.orient(host.scene().game, modelTransform(element));
       const box = element.tag === 'CHAR'
         ? SceneMeshes.drawCharacter(element, element.name, element.clothing, transform, point => project(cam, point), points => clip(cam, points), g, !cam.ortho)
         : SceneMeshes.draw(SceneAnimation.posed(SceneMeshes.model(element.name), element), transform, point => project(cam, point), points => clip(cam, points), g, !cam.ortho);
       if (box) {
         meshBounds.set(element, box);
-        if (shown.bones && element === host.selected()) SceneMeshes.drawSkeleton(element.name, transform, point => project(cam, point), g, element);
+        if (shown.bones && element === marked()) SceneMeshes.drawSkeleton(element.name, transform, point => project(cam, point), g, element);
         if (element.tag === 'CHAR' && element.attached) {
           const attach = SceneMeshes.attachment(element.name, element.toBone, element.attached, element.fromBone);
           if (attach) {
             const attachedTransform = point => transform(attach(point));
             SceneMeshes.draw(element.attached, attachedTransform, point => project(cam, point), points => clip(cam, points), g, !cam.ortho);
-            if (shown.bones && element === host.selected()) SceneMeshes.drawSkeleton(element.attached, attachedTransform, point => project(cam, point), g);
+            if (shown.bones && element === marked()) SceneMeshes.drawSkeleton(element.attached, attachedTransform, point => project(cam, point), g);
           }
         }
         if (shown.names) label(titleOf(element), box.x + box.w / 2, Math.max(13, box.y - 5), rgb(colorKey(element), 1));
@@ -295,11 +293,6 @@ const OMTSceneView = (() => {
     const shape = modelShape(element, cam);
     if (!shape) return;
     drawShape(shape, colorKey(element), element.heading !== undefined);
-    if (OMTSceneBFBB.edges.has(element.tag)) {
-      const { minX, maxX, minZ, maxZ } = element, y = floorHeight();
-      const corners = [[minX, y, minZ], [maxX, y, minZ], [maxX, y, maxZ], [minX, y, maxZ]];
-      corners.forEach((point, i) => line(cam, point, corners[(i + 1) % 4], rgb(element.tag, 1), 2));
-    }
     if (shown.names) label(titleOf(element), shape.x + shape.w / 2, shape.y + shape.h > 0 ? Math.max(13, shape.y - 5) : shape.y - 5, rgb(colorKey(element), 1));
   }
 
@@ -413,7 +406,7 @@ const OMTSceneView = (() => {
     });
   }
 
-  const pointName = i => host.scene().game === 'stoo' && i > 4 ? `B${i - 4}` : String(i + 1);
+  const pointName = (i, game = host.scene().game) => game === 'stoo' && i > 4 ? `B${i - 4}` : String(i + 1);
   const pointsShown = () => shown.points;
   const pointsIn = cam => pointsShown() ? (startTag()?.points ?? []).map((point, i) => ({ point, i, at: OMTSceneWorld.used(point) ? project(cam, at3D(point)) : null })).filter(({ at }) => at) : [];
 
@@ -461,13 +454,18 @@ const OMTSceneView = (() => {
     drawGizmo(element, cam);
   }
 
+  // The selected element, except in a picture that is saved.
+  let isPicture = false;
+  const marked = () => isPicture ? null : host.selected();
+  const alsoMarked = () => isPicture ? [] : host.selection().slice(1);
+
   function draw() {
     queued = false;
     meshBounds = new WeakMap();
     SceneMeshes.beginFrame(canvas.width, canvas.height, host.scene());
     g.clearRect(0, 0, WIDTH, HEIGHT);
     if (!host.scene()) return;
-    const cam = camera(), selected = host.selected();
+    const cam = camera(), selected = marked();
     if (view === 'game' && shown.background) drawBackground();
     if (view !== 'game') drawRoom(cam);
     if (shown.floor || picking) drawFloors(cam);
@@ -482,7 +480,34 @@ const OMTSceneView = (() => {
     });
     drawPoints(cam);
     const selectedLayer = selected?.tag === 'GRID' ? 'floor' : selected?.tag === 'STPT' ? 'points' : layerOf(selected ?? {});
+    drawOthers(cam);
     if (!hidden.has(selected) && selectedLayer && shown[selectedLayer]) drawSelection(selected, cam);
+  }
+
+  // The box around the other selected elements, and the one that is dragged to select more.
+  function drawOthers(cam) {
+    g.lineWidth = 2;
+    g.strokeStyle = 'rgb(120 200 255)';
+    for (const element of alsoMarked()) {
+      const box = !hidden.has(element) && (view === 'game' || !onScreen(element)) && boundsOf(element, cam);
+      if (box) g.strokeRect(box.x, box.y, box.w, box.h);
+    }
+    if (drag?.mode !== 'box' || !drag.moved) return;
+    g.setLineDash([6, 4]);
+    g.strokeStyle = 'white';
+    g.strokeRect(drag.from.x, drag.from.y, drag.now.x - drag.from.x, drag.now.y - drag.from.y);
+    g.setLineDash([]);
+  }
+
+  function picture() {
+    isPicture = true;
+    try {
+      draw();
+      return new Promise(resolve => canvas.toBlob(resolve));
+    } finally {
+      isPicture = false;
+      refresh();
+    }
   }
 
   function refresh() {
@@ -660,9 +685,13 @@ const OMTSceneView = (() => {
       drag = { mode: 'model', target: point.point, start: { ...point.point }, from: point.at, offset: { x: point.at.x - from.x, y: point.at.y - from.y }, press: from };
       return;
     }
+    if (event.ctrlKey || event.metaKey) {
+      drag = { mode: 'box', from, now: from, press: from, found: hits(from.x, from.y).find(canJoin) };
+      return;
+    }
     const grip = gizmo(current, cam).find(near);
     if (grip) {
-      drag = { mode: grip.axis === 'turn' ? 'turn' : 'axis', grip, target: current, start: { ...current }, from, foot: footOf(current) };
+      drag = { mode: grip.axis === 'turn' ? 'turn' : 'axis', grip, target: current, start: { ...current }, from, foot: footOf(current), rest: restOf(current) };
       return;
     }
     const handle = handles(current).find(near);
@@ -670,11 +699,100 @@ const OMTSceneView = (() => {
       drag = { mode: 'handle', target: current, handle };
       return;
     }
-    const found = hits(from.x, from.y), kept = found.includes(current), target = kept ? current : found[0];
+    const found = hits(from.x, from.y), chosen = host.selection(), kept = found.includes(current), target = kept ? current : found.find(element => chosen.includes(element)) ?? found[0];
     if (!target) return;
-    if (!kept) host.select(target);
+    if (!chosen.includes(target)) host.select(target);
     const foot = onScreen(target) ? null : project(cam, at3D(target));
-    drag = { mode: onScreen(target) ? 'flat' : 'model', target, start: { ...target, y: target.y ?? floorHeight() }, from: foot ?? from, offset: foot ? { x: foot.x - from.x, y: foot.y - from.y } : { x: 0, y: 0 }, foot: footOf(target), press: from, next: kept ? found[(found.indexOf(current) + 1) % found.length] : null };
+    drag = { mode: onScreen(target) ? 'flat' : 'model', target, start: { ...target, y: target.y ?? floorHeight() }, from: foot ?? from, offset: foot ? { x: foot.x - from.x, y: foot.y - from.y } : { x: 0, y: 0 }, foot: footOf(target), press: from, rest: restOf(target), next: chosen.length > 1 && chosen.includes(target) ? target : kept ? found[(found.indexOf(current) + 1) % found.length] : null };
+  }
+
+  // What can be selected together with others.
+  const canJoin = element => Boolean(layerOf(element)) && layerOf(element) !== 'background';
+  const isLoose = element => canJoin(element);
+
+  // Moves an element by whole steps of its own place, without looking at the view.
+  function shift(element, { x = 0, y = 0, z = 0 }) {
+    if (!isLoose(element)) return;
+    const start = { ...element, y: element.y ?? floorHeight() };
+    if (onScreen(element)) {
+      const [dx, dy] = [Math.round(x), Math.round(y)];
+      Object.assign(element, { x: start.x + dx, y: start.y + dy });
+      return shiftArea(element, start, dx, dy);
+    }
+    const from = footOf(element);
+    Object.assign(element, { x: start.x + x, y: start.y + y, z: start.z + z });
+    const to = footOf(element);
+    if (from && to) shiftArea(element, start, to.x - from.x, to.y - from.y);
+  }
+
+  // The other selected elements while one of them is dragged.
+  const restOf = target => host.selection().includes(target) ? host.selection().filter(element => element !== target && isLoose(element) && !hidden.has(element)).map(element => ({ element, start: { ...element, y: element.y ?? floorHeight() }, foot: onScreen(element) ? null : footOf(element) })) : [];
+
+  // Moves them as far as the dragged one. Something on the screen goes as far as a cube seems to go in the game camera, and the other way around.
+  function moveRest({ target, start, foot, rest, mode }) {
+    if (!rest?.length) return;
+    if (mode === 'turn') return rest.forEach(({ element, start: old }) => { if (old.heading !== undefined && !onScreen(element)) element.heading = whole(old.heading + target.heading - start.heading); });
+    const isScreen = onScreen(target), now = isScreen ? null : footOf(target), dx = isScreen ? target.x - start.x : now && foot ? now.x - foot.x : 0, dy = isScreen ? target.y - start.y : now && foot ? now.y - foot.y : 0;
+    for (const { element, start: old, foot: oldFoot } of rest) {
+      if (onScreen(element)) {
+        Object.assign(element, { x: old.x + Math.round(dx), y: old.y + Math.round(dy) });
+        shiftArea(element, old, dx, dy);
+        continue;
+      }
+      if (isScreen) {
+        if (!oldFoot || !moveIn3D(element, old, oldFoot, { x: oldFoot.x + dx, y: oldFoot.y + dy }, false)) continue;
+      } else ['x', 'y', 'z'].forEach(key => {
+        const by = (target[key] ?? start[key]) - start[key];
+        if (by) element[key] = old[key] + by;
+        else if (drag.changed) element[key] = old[key];
+      });
+      const newFoot = oldFoot && footOf(element);
+      if (newFoot) shiftArea(element, old, newFoot.x - oldFoot.x, newFoot.y - oldFoot.y);
+    }
+  }
+
+  const snapTo = value => {
+    const step = host.snap();
+    return step ? Math.round(value / step) * step : value;
+  };
+
+  const snapPlace = (target, start) => { ['x', 'y', 'z'].forEach(key => { if (target[key] !== start[key]) target[key] = snapTo(target[key]); }); };
+
+  function selectBox({ from, now }) {
+    const [x1, x2] = [from.x, now.x].sort((a, b) => a - b), [y1, y2] = [from.y, now.y].sort((a, b) => a - b), cam = camera(), found = visible().filter(element => {
+      const box = canJoin(element) && boundsOf(element, cam);
+      return box && box.x >= x1 && box.y >= y1 && box.x + box.w <= x2 && box.y + box.h <= y2;
+    });
+    if (!found.length) return host.status('Nothing is completely inside the box.');
+    host.select(found[0], found.slice(1));
+    host.status(`Selected ${found.length === 1 ? 'one tag' : `${found.length} tags`}`);
+  }
+
+  // The selected elements for the row that lines them up: what is on the screen, and the cubes.
+  function kindsOf(elements) {
+    const loose = elements.filter(isLoose), even = 'The same space between them, ';
+    const place = element => {
+      const { x, y, w, h } = boundsOf(element);
+      return { item: element, places: { x: [x, x + w], y: [y, y + h] } };
+    };
+    return [
+      { items: loose.filter(onScreen).map(place), axes: [
+        { key: 'x', names: { low: 'Left sides', middle: 'Middles, left / right', high: 'Right sides', even: `${even}left / right` } },
+        { key: 'y', names: { low: 'Top sides', middle: 'Middles, up / down', high: 'Bottom sides', even: `${even}up / down` } }
+      ] },
+      { items: loose.filter(element => !onScreen(element)).map(element => ({ item: element, places: { x: [element.x, element.x], y: [element.y ?? floorHeight(), element.y ?? floorHeight()], z: [element.z, element.z] } })), axes: [
+        { key: 'x', names: { first: 'Cubes: same place left / right', even: 'Cubes: same space, left / right' } },
+        { key: 'z', names: { first: 'Cubes: same place far / near', even: 'Cubes: same space, far / near' } },
+        { key: 'y', names: { first: 'Cubes: same height', even: 'Cubes: same space, up / down' } }
+      ] }
+    ];
+  }
+
+  // What a row of copies can move in. Things on the screen and cubes have different places, so they cannot be in one row.
+  function waysOf(elements) {
+    if (!elements.length || !elements.every(isLoose)) return null;
+    if (elements.every(onScreen)) return [{ key: 'x', name: 'Right', step: 50 }, { key: 'y', name: 'Down', step: 0 }];
+    return elements.some(onScreen) ? null : [{ key: 'x', name: 'Left / right', step: 100 }, { key: 'y', name: 'Up / down', step: 0 }, { key: 'z', name: 'Far / near', step: 0 }];
   }
 
   function pickSquare(action) {
@@ -713,6 +831,11 @@ const OMTSceneView = (() => {
     if (!drag) return showCell(mouse(event));
     const at = mouse(event), { target, start } = drag;
     if (drag.mode === 'look') return look(at);
+    if (drag.mode === 'box') {
+      drag.now = at;
+      drag.moved ||= Math.hypot(at.x - drag.press.x, at.y - drag.press.y) >= 4;
+      return refresh();
+    }
     if (!drag.moved && drag.press && Math.hypot(at.x - drag.press.x, at.y - drag.press.y) < 4) return;
     drag.moved = true;
     if (drag.mode === 'handle') {
@@ -720,7 +843,7 @@ const OMTSceneView = (() => {
       target[h] = Math.round(h === 'left' ? Math.min(at.x, target.right - 4) : Math.max(at.x, target.left + 4));
       target[v] = Math.round(v === 'top' ? Math.min(at.y, target.bottom - 4) : Math.max(at.y, target.top + 4));
     } else if (drag.mode === 'flat') {
-      const dx = Math.round(at.x - drag.from.x), dy = Math.round(at.y - drag.from.y);
+      const dx = snapTo(start.x + Math.round(at.x - drag.from.x)) - start.x, dy = snapTo(start.y + Math.round(at.y - drag.from.y)) - start.y;
       target.x = start.x + dx;
       target.y = start.y + dy;
       shiftArea(target, start, dx, dy);
@@ -729,17 +852,31 @@ const OMTSceneView = (() => {
     } else {
       const to = drag.offset && { x: at.x + drag.offset.x, y: at.y + drag.offset.y };
       if (drag.mode === 'axis') moveOnAxis(target, start, drag.grip, drag.from, at);
-      else if (!moveIn3D(target, start, drag.from, to, event.shiftKey && !OMTSceneBFBB.edges.has(target.tag))) return;
-      if (OMTSceneBFBB.edges.has(target.tag)) shiftEdge(target, start);
+      else if (!moveIn3D(target, start, drag.from, to, event.shiftKey)) return;
+      snapPlace(target, start);
       const foot = drag.foot && footOf(target);
       if (foot) shiftArea(target, start, foot.x - drag.foot.x, foot.y - drag.foot.y);
     }
+    moveRest(drag);
+    drag.changed = true;
     host.moved();
   }
 
-  function release() {
-    if (drag && !drag.moved && drag.next && drag.next !== drag.target) host.select(drag.next);
+  // Lets go of what is dragged. True when that has already changed something.
+  function drop() {
+    const moved = Boolean(drag?.changed);
     drag = null;
+    return moved;
+  }
+
+  function release() {
+    const last = drag;
+    drag = null;
+    if (last?.mode === 'box') {
+      if (last.moved) selectBox(last);
+      else if (last.found) host.select(...(([first, ...more]) => [first, more])(host.toggled(last.found)));
+      refresh();
+    } else if (last && !last.moved && last.next && (last.next !== last.target || host.selection().length > 1)) host.select(last.next);
   }
 
   function nudge(element, dx, dy, up = 0) {
@@ -752,16 +889,9 @@ const OMTSceneView = (() => {
     }
     const from = footOf(element);
     Object.assign(element, { x: start.x + dx * 5, y: start.y + up * 5, z: start.z - dy * 5 });
-    if (OMTSceneBFBB.edges.has(element.tag)) shiftEdge(element, start);
     const to = footOf(element);
     if (from && to) shiftArea(element, start, to.x - from.x, to.y - from.y);
     return true;
-  }
-
-  function shiftEdge(target, start) {
-    const dx = Math.round(target.x - start.x), dz = Math.round(target.z - start.z);
-    for (const key of ['minX', 'maxX']) target[key] = Math.max(-32768, Math.min(32767, start[key] + dx));
-    for (const key of ['minZ', 'maxZ']) target[key] = Math.max(-32768, Math.min(32767, start[key] + dz));
   }
 
   function init(element, options) {
@@ -780,7 +910,8 @@ const OMTSceneView = (() => {
 
   return {
     covering,
-    init, refresh, nudge, setView, pickSquare, picking: () => Boolean(picking), hide, isHidden: element => hidden.has(element), keepHidden, showAll: () => { hidden = new WeakSet(); refresh(); },
+    canJoin, shift, kindsOf, waysOf, isFlat: onScreen,
+    init, refresh, picture, drop, nudge, setView, pickSquare, picking: () => Boolean(picking), hide, isHidden: element => hidden.has(element), keepHidden, showAll: () => { hidden = new WeakSet(); refresh(); },
     useAsCamera, center, face, rotate, dragging: () => Boolean(drag), fitOf, canHide: element => Boolean(layerOf(element)), pointName, LAYERS, VIEWS, shown
   };
 })();

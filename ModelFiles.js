@@ -191,7 +191,13 @@ const ModelFiles = (() => {
     return maps.map(map => textureOf(map.Map, seen)).find(Boolean) ?? null;
   }
 
-  function fromGranny2(file, name, modelIndex = 0) {
+  // Files can also have models that only hold the helpers of 3ds Max, such as "IK Chain04" in Cars.
+  function mainModel(sources) {
+    const sizes = sources.map(source => source.MeshBindings?.length ?? 0);
+    return Math.max(0, sizes.indexOf(Math.max(0, ...sizes)));
+  }
+
+  function fromGranny2(file, name, modelIndex = null) {
     const { root } = file, model = empty(name), used = [];
     model.kind = 'gr2';
     model.sourceFiles = root.FromFileName ? [root.FromFileName] : [];
@@ -199,7 +205,7 @@ const ModelFiles = (() => {
     model.exporter = root.ExporterInfo?.ExporterName || '';
     if (root.ArtToolInfo?.UpVector) model.axes = { right: [...root.ArtToolInfo.RightVector], up: [...root.ArtToolInfo.UpVector], back: [...root.ArtToolInfo.BackVector] };
     const sources = (root.Models ?? []).filter(Boolean);
-    const source = sources[modelIndex], skeleton = source?.Skeleton ?? root.Skeletons?.find(Boolean);
+    const source = sources[modelIndex ?? mainModel(sources)], skeleton = source?.Skeleton ?? root.Skeletons?.find(Boolean);
     model.placement = source?.InitialPlacement;
     model.group = source?.Name ?? root.TrackGroups?.[0]?.Name;
     model.bones = (skeleton?.Bones ?? []).map(({ Name: title, ParentIndex: parent, Transform: { position, rotation, scale }, LocalTransform }) => ({ name: title, parent, position: [...(LocalTransform?.position ?? position)], rotation: [...rotation], scale: [...scale] }));
@@ -273,5 +279,5 @@ const ModelFiles = (() => {
     return normals;
   }
 
-  return { version: 50, checked, UNITS, AXES, empty, plainMesh, strongest, nameOf, makeNormals, fromGranny1, fromGranny2 };
+  return { version: 56, checked, UNITS, AXES, empty, plainMesh, strongest, nameOf, makeNormals, mainModel, fromGranny1, fromGranny2 };
 })();

@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Level Editor</title>
+  <link rel="stylesheet" href="Styles.css">
+  <link rel="stylesheet" href="SceneEditorsBase.css">
+  <link rel="stylesheet" href="SceneEditorsShared.css">
+  <link rel="stylesheet" href="SidebarLists.css">
+  <link rel="stylesheet" href="LevelEditor.css">
+</head>
+<body>
+  <h1>Level Editor</h1>
+  <a href="Editor.html">Back to the AWEsomatron</a>
+  <main>
+    <aside>
+      <button type="button" id="duplicate">New level from duplicate</button>
+      <button type="button" id="refresh" title="Look for new and changed files in the mod folder">Refresh</button>
+      <button type="button" id="reload">Reload from disk</button>
+      <div class="sceneFilterBar sidebarFilter"><input type="search" id="fileFilter" placeholder="Search levels" aria-label="Search levels"><button type="button" id="fileFilterClear" aria-label="Clear level search">Clear</button></div>
+      <small id="fileCount" aria-live="polite"></small>
+      <select id="files" size="20" autocomplete="off" aria-label="Levels"></select>
+    </aside>
+    <section>
+      <strong id="filename"></strong>
+      <button type="button" id="restore" hidden></button>
+      <div class="tools">
+        <button type="button" id="save" title="Ctrl+S">Save</button>
+        <button type="button" id="saveCopy">Save a new copy</button>
+        <button type="button" id="overview">Level overview</button>
+        <button type="button" id="undo" title="Ctrl+Z">Undo</button>
+        <button type="button" id="redo" title="Ctrl+Y">Redo</button>
+        <button type="button" id="export">Export</button>
+        <button type="button" id="find" title="Ctrl+F">Find</button>
+        <button type="button" id="check">Check level</button>
+        <button type="button" id="changes" title="What is different from the saved file or from another one" disabled>Changes</button>
+        <button type="button" id="scripts" title="Opens the scripts of this level in the Script Editor">Scripts</button>
+        <button type="button" id="keys" title="?">Shortcuts</button>
+        <button type="button" id="swap">Focus on the 2D viewport</button>
+      </div>
+      <div id="tagNavigator" class="tools">
+        <label for="tagTypeFilter">Browse objects</label>
+        <select id="tagTypeFilter" aria-label="Browse object type"></select>
+        <button type="button" id="tagPrevious" title="Alt+Left">Previous</button>
+        <span id="tagPosition" aria-live="polite"></span>
+        <button type="button" id="tagNext" title="Alt+Right">Next</button>
+        <button type="button" id="selectFound" title="Ctrl+A">Select all found</button>
+      </div>
+      <div id="boxes">
+        <div class="panel" id="tagBox">
+          <div class="tools">
+            <input type="search" id="tagFilter" placeholder="Search objects" aria-label="Search objects" title="Finds text in the tag, files, events and other properties">
+            <button type="button" id="tagFilterClear" aria-label="Clear object search">Clear</button>
+            <select id="tags" aria-label="Object"></select>
+            <button type="button" id="add">New object</button>
+            <button type="button" id="copyOf" title="Ctrl+D">Duplicate object</button>
+            <button type="button" id="copy" title="Ctrl+C">Copy object</button>
+            <button type="button" id="paste" title="Ctrl+V">Paste object</button>
+            <button type="button" id="pasteSettings" title="Ctrl+Shift+V. Gives the selected objects the settings of the copied one, but not its name, place, size or file">Paste settings</button>
+            <button type="button" id="remove" title="Delete">Remove object</button>
+            <button type="button" id="moveUp" title="Alt+Up. An object is drawn over the ones before it in the list.">Move up</button>
+            <button type="button" id="moveDown" title="Alt+Down. An object is drawn over the ones before it in the list.">Move down</button>
+            <button type="button" id="toFront" title="Draws the object over the others in its layer">To front</button>
+            <button type="button" id="toBack" title="Draws the object under the others in its layer">To back</button>
+          </div>
+          <small id="tagCount" aria-live="polite"></small>
+          <div id="fields"></div>
+        </div>
+        <div class="panel" id="viewBox">
+          <div class="tools">
+            <select id="viewMode" aria-label="View"><option value="world">Level</option><option value="screen">Screen (menus and HUD)</option></select>
+            <button type="button" id="fit" title="Home">Show everything</button>
+            <button type="button" id="viewCenter" title="F">Centre on the object</button>
+            <button type="button" id="hideTag" title="H">Hide the object</button>
+            <button type="button" id="openModel" title="Opens the model of this object in a new tab" hidden>Open in the Model Editor</button>
+            <button type="button" id="showTags" hidden>Show hidden objects</button>
+            <button type="button" id="walls" aria-pressed="false">Edit walls</button>
+            <span id="layers"></span>
+          </div>
+          <div class="previewControls" aria-label="Viewport settings">
+            <label><input type="checkbox" id="animate"> Play 3D idle animations</label>
+            <label>Snap to <input type="number" id="snap" min="0" step="1" value="0" title="0 turns it off. The floor tiles of the game are 512 wide."></label>
+          </div>
+          <div class="previewControls" id="wallTools" hidden>
+            <label>Paint <select id="brushValue"></select></label>
+            <label>Brush <input type="number" id="brushSize" min="1" max="32" value="1"></label>
+            <span id="wallLegend"></span>
+          </div>
+          <canvas id="view" tabindex="0" aria-label="Level"></canvas>
+          <div class="previewControls" id="arrange" aria-label="Line up and repeat" hidden></div>
+          <p id="cell"></p>
+          <p id="hint">Click to select, and click again for what is behind it. Drag a selected object to move it, or anything else to move the view. Hold Shift to select more objects or drag a box around them. The corners change the size and the yellow handle turns the object. Scroll to zoom.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+  <p id="status" role="status"></p>
+
+  <dialog id="overviewDialog">
+    <h1>Level overview</h1>
+    <p id="overviewInfo"></p>
+    <h2>Types of objects</h2>
+    <div id="overviewTypes"></div>
+    <h2>References</h2>
+    <input id="referenceFilter" type="search" placeholder="Filter referenced files and scripts" aria-label="Filter references">
+    <div id="referenceList"></div>
+    <p id="referenceCount"></p>
+    <button type="button" id="overviewClose">Close</button>
+  </dialog>
+
+  <dialog id="addDialog">
+    <h1>New object</h1>
+    <input type="search" id="addSearch" placeholder="Search definitions" aria-label="Search definitions">
+    <div class="chooser">
+      <select id="addList" size="16" aria-label="Definitions"></select>
+      <div><canvas id="addPreview" width="260" height="200"></canvas><p id="addInfo"></p></div>
+    </div>
+    <div class="tools">
+      <button type="button" id="addUse">Add</button>
+      <button type="button" id="addCancel">Cancel</button>
+    </div>
+  </dialog>
+
+  <dialog id="fileDialog">
+    <h1 id="fileTitle"></h1>
+    <input type="search" id="fileSearch" placeholder="Search" aria-label="Search files">
+    <div class="chooser">
+      <select id="fileList" size="16" aria-label="Files"></select>
+      <div><canvas id="filePreview" width="260" height="200"></canvas></div>
+    </div>
+    <div class="tools">
+      <button type="button" id="fileUse">Use this file</button>
+      <button type="button" id="fileCancel">Cancel</button>
+    </div>
+  </dialog>
+
+  <dialog id="pictureDialog">
+    <h1 id="pictureTitle"></h1>
+    <canvas id="picture" width="600" height="450"></canvas>
+    <p id="pictureInfo"></p>
+    <button type="button" id="pictureClose">Close</button>
+  </dialog>
+
+  <dialog id="checkDialog">
+    <h1>Check level</h1>
+    <label class="check"><input type="checkbox" id="checkFiles"> Also list files that are not in the mod folder</label>
+    <p id="checkResult"></p>
+    <div id="checkList"></div>
+    <div class="tools">
+      <button type="button" id="checkEvery">Check every level</button>
+      <button type="button" id="checkClose">Close</button>
+    </div>
+  </dialog>
+
+  <dialog id="findDialog">
+    <h1>Find</h1>
+    <input type="search" id="findText" placeholder="File name, tag, script or other text" aria-label="Text to find">
+    <label class="check"><input type="checkbox" id="findAll"> Search in every level in the mod folder</label>
+    <div class="replace">
+      <input type="text" id="findNew" placeholder="Replace it with" aria-label="New text">
+      <button type="button" id="findReplace">Replace</button>
+    </div>
+    <button type="button" id="findPreview">Preview replacements</button>
+    <div id="replacePreview"></div>
+    <p id="findResult"></p>
+    <div id="findList"></div>
+    <button type="button" id="findClose">Close</button>
+  </dialog>
+
+  <dialog id="keysDialog">
+    <h1>Shortcuts</h1>
+    <dl id="keysList"></dl>
+    <button type="button" id="keysClose">Close</button>
+  </dialog>
+
+  <dialog id="stepDialog">
+    <h1 id="stepTitle"></h1>
+    <input type="search" id="stepSearch" placeholder="Search" aria-label="Search">
+    <select id="stepList" size="10" aria-label="Choices"></select>
+    <p id="stepAbout"></p>
+    <div id="stepArgs"></div>
+    <div id="stepLogic" class="tools" hidden>
+      <label class="check"><input type="checkbox" id="stepNot"> Only when this is not true</label>
+      <label class="check">Combine <select id="stepJoin"><option value="and">All must be true</option><option value="or">One is enough</option></select></label>
+    </div>
+    <p id="stepPreview"></p>
+    <div class="tools">
+      <button type="button" id="stepAdd">Add</button>
+      <button type="button" id="stepCancel">Cancel</button>
+    </div>
+  </dialog>
+
+  <script src="GameFolder.js"></script>
+  <script src="ModelOodle.js"></script>
+  <script src="ModelGranny2.js"></script>
+  <script src="ModelTexture.js"></script>
+  <script src="ModelMath.js"></script>
+  <script src="ModelGranny1.js"></script>
+  <script src="ModelImage.js"></script>
+  <script src="ModelFiles.js"></script>
+  <script src="ModelScene.js"></script>
+  <script src="SceneMeshes.js"></script>
+  <script src="SceneAnimation.js"></script>
+  <script src="SceneScript.js"></script>
+  <script src="ScriptNighty.js"></script>
+  <script src="ScriptCommands.js"></script>
+  <script src="ScriptDialogs.js"></script>
+  <script src="LevelFormat.js"></script>
+  <script src="DefinitionFormat.js"></script>
+  <script src="LevelWorld.js"></script>
+  <script src="LevelView.js"></script>
+  <script src="LevelFields.js"></script>
+  <script src="LevelFiles.js"></script>
+  <script src="LevelCheck.js"></script>
+  <script src="LevelHistory.js"></script>
+  <script src="LevelFind.js"></script>
+  <script src="LevelOverview.js"></script>
+  <script src="SceneEditorsUI.js"></script>
+  <script src="ArrangeTools.js"></script>
+  <script src="SidebarLists.js"></script>
+  <script src="ChangesWindow.js"></script>
+  <script src="LevelEditor.js"></script>
+</body>
+</html>

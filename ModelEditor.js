@@ -1,9 +1,10 @@
 const $ = id => document.getElementById(id);
 const PARTS = {
   ModelOodle: () => ModelOodle, ModelGranny2: () => ModelGranny2, ModelTexture: () => ModelTexture, ModelMath: () => ModelMath, ModelGranny1: () => ModelGranny1, ModelImage: () => ModelImage, ModelFiles: () => ModelFiles,
-  ModelFaces: () => ModelFaces, ModelScene: () => ModelScene, ModelBuild: () => ModelBuild, ModelGLB: () => ModelGLB, ModelFBX: () => ModelFBX, ModelView: () => ModelView, ModelGame: () => ModelGame
+  ModelFaces: () => ModelFaces, ModelScene: () => ModelScene, ModelBuild: () => ModelBuild, ModelGLB: () => ModelGLB, ModelFBX: () => ModelFBX, ModelView: () => ModelView, ModelGame: () => ModelGame, ModelVideo: () => ModelVideo,
+  ModelPRO: () => ModelPRO
 };
-const VERSION = 50;
+const VERSION = 56;
 
 function checkParts() {
   const old = Object.entries(PARTS).filter(([, part]) => {
@@ -24,11 +25,12 @@ function checkParts() {
 
 checkParts();
 
-const TYPES = /\.(gr2|grn|glb|fbx)$/i;
+const TYPES = /\.(gr2|grn|glb|fbx|pro)$/i;
 const IMAGES = /\.(png|jpe?g|bmp|tga)$/i;
 const GAMES = {
   gr2: [['new', 'The SpongeBob SquarePants Movie, Lights, Camera, Pants!, Cars and Bratz (GR2)'], ['scooby', 'Scooby-Doo (GR2 with an OMT for the textures)']],
-  grn: [['sb2', 'SpongeBob SquarePants: Employee of the Month (GRN with an OMT for the textures)']]
+  grn: [['sb2', 'SpongeBob SquarePants: Employee of the Month (GRN with an OMT for the textures)']],
+  pro: [['opk', 'SpongeBob SquarePants: Operation Krabby Patty (PRO with BMP textures)']]
 };
 
 let files = [];
@@ -60,6 +62,11 @@ let idling = 0;
 let idleBefore = 0;
 let circling = 0;
 let swapping = null;
+let programs = [];
+let krabbyMoves = null;
+let marked = null;
+let filming = null;
+let batching = null;
 const cache = new Map();
 let sharedTextureIndex = null;
 const sharedCanvases = new Map();
@@ -79,6 +86,7 @@ const familyOf = name => stemOf(name).toLowerCase().replace(MODEL_NAME, '');
 const isModelName = name => MODEL_NAME.test(stemOf(name));
 const fileAt = path => files.find(item => item.path === path);
 const isGranny = item => /\.(gr2|grn)$/i.test(item.name);
+const isKrabby = item => /\.pro$/i.test(item.name);
 
 const REASONS = {
   NotFoundError: 'It is no longer in the mod folder. Click Refresh.', NotAllowedError: 'The browser is not allowed to use the mod folder. Reload the page and allow it.', NoModificationAllowedError: 'Another program is using the file, or it cannot be changed.',
@@ -88,6 +96,19 @@ const explain = error => REASONS[error.name] ?? (error.constructor === Error ? e
 
 async function bytesOf(item) {
   return new Uint8Array(await (item.data ?? await item.handle.getFile()).arrayBuffer());
+}
+
+// Packed texts are a number of lines, each with its length and every byte changed with 0x30.
+async function textOf(item) {
+  const bytes = await bytesOf(item), view = new DataView(bytes.buffer), latin = new TextDecoder('windows-1252');
+  if (/\.txt$/i.test(item.name)) return latin.decode(bytes);
+  let text = '';
+  for (let i = 0, at = 2; i < view.getUint16(0, true); i++) {
+    const size = view.getUint16(at, true);
+    text += latin.decode(bytes.slice(at + 2, at + 2 + size).map(byte => byte ^ 0x30));
+    at += 2 + size;
+  }
+  return text;
 }
 
 function beside(item, name) {
@@ -156,12 +177,17 @@ async function sharedTexture(title, item) {
 }
 
 async function findTextures(model, item) {
-  const omt = beside(item, `${stemOf(item.name)}.omt`), first = model.kind === 'grn';
+  const near = beside(item, `${stemOf(item.name)}.omt`), first = model.kind === 'grn', omt = first || near && folderOf(near.path) === folderOf(item.path) ? near : null;
   let known = [], plain = [], materials = [];
   if (omt) {
     try {
       const groups = ModelImage.readOMT(await bytesOf(omt)), used = new Set(model.textures.map(texture => ModelImage.stem(texture.name).toLowerCase()));
       known = ModelImage.texturesOf(groups);
+      model.omt = omt;
+      model.pictures = [...known];
+      model.looks = known.filter(({ name }) => !used.has(name.toLowerCase()));
+      const missed = ModelGame.missedBlinks(known);
+      if (missed.length) model.notes.push(`${missed.map(name => `"${name}"`).join(' and ')} looks like a picture for blinking, but the game asks for one called "blink", with small letters. This character may not blink in the game.`);
       for (const canvas of groups.find(group => group.type === 'Canv')?.entries ?? []) {
         if (!known.some(entry => ModelImage.stem(entry.name).toLowerCase() === ModelImage.stem(canvas.name).toLowerCase())) {
           known.push({ name: canvas.name, canvas });
@@ -169,15 +195,15 @@ async function findTextures(model, item) {
       }
       materials = ModelImage.materialsOf(groups);
       plain = ModelImage.plainOf(groups).map(name => name.toLowerCase());
-      if (first) model.looks = known.filter(({ name }) => !used.has(name.toLowerCase())).map(({ name, canvas }) => ({ name, canvas }));
     } catch (error) {
       model.notes.push(`${omt.name}: ${explain(error)}`);
     }
   }
   for (const texture of model.textures) {
-    const title = ModelImage.stem(texture.name).toLowerCase(), found = known.find(({ name }) => name.toLowerCase() === title);
+    const title = ModelImage.stem(texture.name).toLowerCase(), found = known.find(({ name }) => name === ModelImage.stem(texture.name)) ?? known.find(({ name }) => name.toLowerCase() === title);
     try {
-      if (found && (first || !texture.read)) {
+      // The games with OMT files show those pictures, also when the model has its own.
+      if (found) {
         const { width, height, data } = ModelImage.readCanvas(found.canvas.data);
         Object.assign(texture, { width, height, read: () => data, omt });
       } else if (!found && (first || !texture.read)) {
@@ -222,6 +248,44 @@ async function findTextures(model, item) {
   }
 }
 
+// The animations of the models of Operation Krabby Patty are only in its program: which frames, how fast and what they are called.
+async function movesOf(name) {
+  krabbyMoves ??= (async () => {
+    const found = new Map();
+    for (const item of programs) {
+      try {
+        const bytes = await bytesOf(item);
+        if (!OPKProgram.isKnown(bytes)) continue;
+        for (const { model, moves } of OPKProgram.read(bytes).types.values()) if (model && !found.has(stemOf(model.file).toLowerCase())) found.set(stemOf(model.file).toLowerCase(), moves.map(({ name: title, first, last, step }) => ({ name: title, first: first.value, last: last.value, step: step.value })));
+      } catch {
+        continue;
+      }
+    }
+    return found;
+  })();
+  const all = await krabbyMoves, title = stemOf(name).toLowerCase();
+  // The shadow of a model is a model with an s after the name, and with the same animations. "robokras" has it in place of the last letter.
+  return all.get(title) ?? (title.endsWith('s') ? [...all].find(([main]) => main === title.slice(0, -1) || title.length > 6 && main.slice(0, -1) === title.slice(0, -1))?.[1] : null) ?? [];
+}
+
+// The pictures are in "Textures", next to the folder "Pros" of the models.
+async function findKrabbyTextures(model, item) {
+  const shared = path => {
+    const own = folderOf(item.path).toLowerCase().split('/'), other = folderOf(path).toLowerCase().split('/');
+    return own.findIndex((part, i) => part !== other[i]);
+  };
+  for (const texture of model.textures) {
+    const wanted = texture.name.toLowerCase(), near = [...(opening ?? file)?.extras ?? [], ...images].filter(other => other.name.toLowerCase() === wanted).sort((a, b) => shared(b.path) - shared(a.path))[0];
+    try {
+      if (!near) throw new Error('The picture could not be found.');
+      const { width, height, data } = await ModelImage.decode(await bytesOf(near));
+      Object.assign(texture, { width, height, read: () => data, source: near });
+    } catch (error) {
+      model.notes.push(`${texture.name}: ${explain(error)}`);
+    }
+  }
+}
+
 async function readModel(item) {
   try {
     return await parseModel(item);
@@ -238,28 +302,29 @@ async function parseModel(item) {
   let model;
   if (bytes.length < 28) throw new Error('This file is empty or damaged.');
   if (ModelGranny2.isGranny2(bytes)) {
-    const parsed = ModelGranny2.read(bytes), sources = (parsed.root.Models ?? []).filter(Boolean), variants = [];
-    model = ModelFiles.fromGranny2(parsed, name);
+    const parsed = ModelGranny2.read(bytes), sources = (parsed.root.Models ?? []).filter(Boolean), variants = [], main = ModelFiles.mainModel(sources);
+    model = ModelFiles.fromGranny2(parsed, name, main);
     if (sources.length > 1) {
-      variants.push({ name: sources[0].Name || 'Model 1', model });
-      sources.slice(1).forEach((source, i) => variants.push({ name: source.Name || `Model ${i + 2}`, model: null }));
+      sources.forEach((source, i) => variants.push({ name: source.Name || `Model ${i + 1}`, bare: !source.MeshBindings?.length, model: i === main ? model : null }));
       variants.forEach((variant, index) => {
         variant.get = () => variant.model ??= ModelFiles.fromGranny2(parsed, name, index);
       });
       variants.push({ name: 'View all models', all: true, model: null });
       model.variants = variants;
-      model.variantIndex = 0;
+      model.variantIndex = main;
     }
   }
   else if (ModelGranny1.isGranny1(bytes)) model = ModelFiles.fromGranny1(ModelGranny1.read(bytes), name);
+  else if (ModelPRO.isPRO(bytes)) model = ModelPRO.toModel(ModelPRO.read(bytes), name, await movesOf(name));
   else if (ModelGLB.isGLB(bytes)) model = ModelScene.toModel(await ModelGLB.read(bytes), name);
   else if (ModelFBX.isFBX(bytes)) model = ModelScene.toModel(await ModelFBX.read(bytes, async title => {
     const picture = beside(item, title);
     return picture && bytesOf(picture);
   }), name);
   else if (/\.gltf$/i.test(item.name)) throw new Error('This is a glTF file with its parts in separate files. Export it as GLB instead (in Blender: Format, glTF Binary).');
-  else throw new Error('This is not a GR2, GRN, GLB or FBX file, or this kind of Granny file is not supported.');
+  else throw new Error('This is not a GR2, GRN, GLB, FBX or PRO file, or this kind of file is not supported.');
   if (isGranny(item)) await findTextures(model, item);
+  else if (model.kind === 'pro') await findKrabbyTextures(model, item);
   cache.set(item, { stamp, model });
   return model;
 }
@@ -367,17 +432,22 @@ function showWear() {
   }));
 }
 
+const lookOfData = ({ canvas }) => ModelImage.readCanvas(canvas.data);
+
 function lookOf({ canvas, name }) {
   const { width, height, data } = ModelImage.readCanvas(canvas.data);
   return { name: `${name}.bmp`, width, height, read: () => data, painted: true };
 }
 
 function showPaints() {
-  const looks = stage?.plain.looks;
+  const looks = stage?.plain.looks, isOld = stage?.plain.kind === 'grn';
   $('paintText').textContent = looks ? 'Other picture' : 'Paint job';
-  $('paintText').title = looks ? 'Other pictures in the .omt file. The script command texture puts one of them on the whole character.' : 'Pictures next to the model that the game can put on it, such as mcq_body_01.tga';
-  const paints = looks ? new Map(looks.map(look => [look.name, look])) : stage?.model.meshes.length && !stage.item.data ? ModelGame.paintsFor(stage.model.textures, images.filter(other => IMAGES.test(other.name) && folderOf(other.path) === folderOf(stage.item.path))) : new Map();
-  $('paint').replaceChildren(make('option', { value: '', textContent: 'As in the file' }), ...[...paints.keys()].map(name => make('option', { value: name, textContent: name })));
+  $('paintText').title = isOld && looks ? 'Other pictures in the .omt file. The script command texture puts one of them on the whole character.' : looks ? 'Other pictures in the .omt file. The value "Other texture" in a scene picks look 1, 2 and so on, which are the pictures with a B, C and so on after their name.' : 'Pictures next to the model that the game can put on it, such as mcq_body_01.tga';
+  const letters = looks && !isOld ? ModelGame.lettersFor(stage.plain.textures, looks) : new Map(), reels = looks && !isOld ? ModelGame.reelsFor(stage.plain.pictures) : new Map(), titles = new Map();
+  for (const [letter, set] of letters) titles.set(`look ${letter}`, `Look ${letter.charCodeAt(0) - 65}: ${[...set.values()].map(({ name }) => name).join(', ')}`);
+  for (const [name, pictures] of reels) titles.set(`moving ${name}`, `Moving: ${name}, ${pictures.length} pictures`);
+  const paints = looks ? new Map([...[...letters].map(([letter, set]) => [`look ${letter}`, set]), ...[...reels].map(([name, pictures]) => [`moving ${name}`, { reel: pictures }]), ...looks.filter(look => ![...letters.values()].some(set => [...set.values()].includes(look)) && ![...reels.values()].some(list => list.includes(look))).map(look => [look.name, look])]) : stage?.model.meshes.length && !stage.item.data ? ModelGame.paintsFor(stage.model.textures, images.filter(other => IMAGES.test(other.name) && folderOf(other.path) === folderOf(stage.item.path))) : new Map();
+  $('paint').replaceChildren(make('option', { value: '', textContent: 'As in the file' }), ...[...paints.keys()].map(name => make('option', { value: name, textContent: titles.get(name) ?? (titles.size || looks && !isOld ? `Everywhere: ${name}` : name) })));
   $('paint').value = stage?.paint ?? '';
   $('paintLine').hidden = !paints.size;
   return paints;
@@ -387,50 +457,66 @@ async function setPaint(name) {
   const at = stage, pictures = showPaints().get(name), number = at.painting = (at.painting ?? 0) + 1;
   try {
     const whole = pictures?.canvas ? lookOf(pictures) : null, textures = whole ? [whole] : [...at.plain.textures];
-    for (const [i, item] of whole ? [] : pictures ?? []) {
-      const { width, height, data } = await ModelImage.decode(await bytesOf(item));
+    const reel = pictures?.reel?.map(lookOf) ?? null;
+    for (const [i, item] of whole || reel ? [] : pictures ?? []) {
+      const { width, height, data } = item.canvas ? lookOfData(item) : await ModelImage.decode(await bytesOf(item));
       textures[i] = { ...textures[i], width, height, read: () => data, painted: true };
     }
     if (stage !== at || at.painting !== number) return;
     at.paint = pictures ? name : '';
-    at.model = whole ? { ...at.plain, textures, materials: [...at.plain.materials.map(material => ({ ...material, texture: 0 })), { name: 'Material', texture: 0, colour: [1, 1, 1, 1] }], meshes: at.plain.meshes.map(mesh => ({ ...mesh, groups: mesh.groups.map(group => ({ ...group, material: group.material ?? at.plain.materials.length })) })) } : pictures ? { ...at.plain, textures } : at.plain;
+    at.reel = reel && { pictures: reel, time: 0 };
+    at.model = whole ? { ...at.plain, textures, materials: [...at.plain.materials.map(material => ({ ...material, texture: 0 })), { name: 'Material', texture: 0, colour: [1, 1, 1, 1] }], meshes: at.plain.meshes.map(mesh => ({ ...mesh, groups: mesh.groups.map(group => ({ ...group, material: group.material ?? at.plain.materials.length })) })) } : pictures && !reel ? { ...at.plain, textures } : at.plain;
     showWorn();
     showAbout();
-    status(whole ? `Showing ${name} on the whole character` : pictures ? `Showing ${[...pictures.values()].map(item => item.name).join(', ')}` : 'Showing the pictures of the file itself');
+    view.wink(null);
+    startIdle();
+    status(reel ? `Showing the ${reel.length} pictures after each other` : whole ? `Showing ${name} on the whole character` : pictures ? `Showing ${[...pictures.values()].map(item => item.name).join(', ')}` : 'Showing the pictures of the file itself');
   } catch (error) {
     if (stage === at) status(explain(error));
   }
   if (stage === at) $('paint').value = at.paint ?? '';
 }
 
+// Employee of the Month has blink and blink2 and only changes the last picture of the model. Battle for Bikini Bottom has only blink, on every part (45EC60 and 460A90 in sb3.exe).
 function findWinks() {
+  const isOld = stage?.plain.kind === 'grn';
   const looks = stage?.plain.looks?.filter(({ name }) => ModelGame.isWink(name)) ?? [], pick = title => looks.find(({ name }) => name === title);
   winks = null;
   $('blinkLine').title = 'The games play the blink animations by themselves while the character stands, walks or runs. A script can change how often.';
   if (!pick('blink')) return;
   try {
-    winks = { blink: lookOf(pick('blink')), blink2: pick('blink2') ? lookOf(pick('blink2')) : null, wait: 2, time: 0, twice: false };
+    winks = { blink: lookOf(pick('blink')), blink2: isOld && pick('blink2') ? lookOf(pick('blink2')) : null, all: !isOld, wait: 2, time: 0, twice: false };
     $('blinkLine').hidden = false;
-    $('blinkLine').title = 'The game shows the pictures blink and blink2 from the .omt file every few seconds.';
+    $('blinkLine').title = isOld ? 'The game shows the pictures blink and blink2 from the .omt file every few seconds.' : 'The game shows the picture blink from the .omt file on the whole character every few seconds.';
   } catch (error) {
     stage.plain.notes.push(`blink: ${explain(error)}`);
   }
 }
 
+// How long the game shows each picture of animtex for the smoke of Scooby-Doo 2 (420784 in Scooby.exe).
+const REEL = 0.05;
+
 function wink(seconds) {
+  if (stage?.reel) {
+    const { reel } = stage;
+    reel.time += seconds;
+    view.wink(reel.pictures[Math.floor(reel.time / REEL) % reel.pictures.length], null, stage.model.meshes.length);
+    return;
+  }
   if (!winks) return;
-  if (!winks.forced && !$('blinking').checked || stage.paint) {
+  // Look 1 of a player is for a power-up, and the game does not blink during that.
+  if (!winks.forced && !$('blinking').checked || stage.paint && !(winks.all && /^look [^B]$/.test(stage.paint))) {
     view.wink(null);
     winks.forced = false;
     return;
   }
   winks.wait -= seconds;
   if (winks.wait > 0) return;
-  if (!winks.time) winks.twice = Math.random() < 0.5;
+  if (!winks.time) winks.twice = Math.random() < (winks.all ? 1 / 3 : 0.5);
   const look = ModelGame.winkAt(winks.time, winks.twice, winks.blink2);
   winks.time += seconds;
-  if (look === 'over') Object.assign(winks, { forced: false, time: 0, wait: 3 + Math.floor(Math.random() * 7) });
-  view.wink(winks[look] ?? null, winks.blink2 ? null : stage.model.textures.length - 1, stage.model.meshes.length);
+  if (look === 'over') Object.assign(winks, { forced: false, time: 0, wait: 3 + Math.floor(Math.random() * (winks.all ? 4 : 7)) });
+  view.wink(winks[look] ?? null, winks.all || winks.blink2 ? null : stage.model.textures.length - 1, stage.model.meshes.length);
 }
 
 function showBlinks() {
@@ -445,9 +531,9 @@ async function flipsFor(at) {
   const found = [], { textures } = at.plain;
   if (extensionOf(at.item.name) !== 'gr2') return found;
   for (let i = 1; i < 11; i++) {
-    const item = beside(at.item, `${familyOf(at.item.name)}_blink${i}.txt`);
+    const item = ['sbt', 'cat', 'rat', 'txt'].map(type => beside(at.item, `${familyOf(at.item.name)}_blink${i}.${type}`)).find(Boolean);
     if (!item) break;
-    const flips = ModelGame.flipsOf(ModelGame.readFlips(new TextDecoder().decode(await bytesOf(item))), textures);
+    const flips = ModelGame.flipsOf(ModelGame.readFlips(await textOf(item)), textures);
     if (flips) found.push(flips);
   }
   if (found.length) return found;
@@ -467,7 +553,7 @@ async function findBlinks() {
   if (!found.length) flips = await flipsFor(at).catch(() => []);
   if (stage !== at || !found.length && !flips.length) return;
   $('always').checked = flips.length > 0;
-  $('blinkLine').title = !flips.length ? $('blinkLine').title : flips[0].guessed ? `This character blinks by swapping pictures. ${familyOf(at.item.name)}_blink1.txt, where the game keeps the speed, is not next to the model, so the speed is a guess.` : 'This character blinks by swapping pictures, as its blink file says.';
+  $('blinkLine').title = !flips.length ? $('blinkLine').title : flips[0].guessed ? `This character blinks by swapping pictures. ${familyOf(at.item.name)}_blink1.txt or .sbt, where the game keeps the speed, is not next to the model, so the speed is a guess.` : 'This character blinks by swapping pictures, as its blink file says.';
   blinks = { list: found.length ? found : flips, wait: 1, now: null, time: 0, left: 0, forced: false };
   showBlinks();
 }
@@ -499,7 +585,7 @@ function blinkNow() {
   startIdle();
 }
 
-const resting = () => !playing && Boolean(stage) && Boolean(blinks || winks) && (!moving && !extra || Boolean(blinks?.forced || winks?.forced));
+const resting = () => !playing && Boolean(stage) && Boolean(blinks || winks || stage.reel) && (!moving && !extra || Boolean(blinks?.forced || winks?.forced));
 
 function startIdle() {
   if (idling || !resting()) return;
@@ -519,7 +605,7 @@ function idle(now) {
 }
 
 function blink(seconds) {
-  if (!blinks) return;
+  if (!blinks || stage?.reel) return;
   if (!blinks.forced && (!$('blinking').checked || !$('always').checked && !(moving && ModelGame.blinksWith(moving.name)))) {
     blinks.now = null;
     showFlip();
@@ -614,18 +700,24 @@ async function addWorn() {
 }
 
 function showAbout() {
-  const box = $('about');
+  const box = $('about'), closed = new Map([...box.querySelectorAll(':scope > details')].map(part => [part.dataset.title, part.open]));
   if (!stage) {
     box.replaceChildren(make('p', { textContent: 'Pick a model or an animation in the list.' }));
     return;
   }
   const { model } = stage, roles = rolesNow(), drawn = model.meshes.filter(ModelBuild.isDrawn), points = model.meshes.reduce((sum, mesh) => sum + mesh.positions.length / 3, 0), triangles = model.meshes.reduce((sum, mesh) => sum + mesh.indices.length / 3, 0), notes = [...new Set([...file.model.notes, ...model.notes])];
-  const section = (title, open, ...content) => make('details', { open }, make('summary', { textContent: title }), ...content), list = items => make('ul', {}, ...items.map(textContent => make('li', { textContent })));
+  // Sections stay open or closed when the same model is shown again.
+  const section = (title, open, ...content) => {
+    const plain = title.replace(/ \(.*/, ''), part = make('details', { open: box.stage === stage.plain ? closed.get(plain) ?? open : open }, make('summary', { textContent: title }), ...content);
+    part.dataset.title = plain;
+    return part;
+  }, list = items => make('ul', {}, ...items.map(textContent => make('li', { textContent })));
   const sourceEntry = (label, path) => {
     const name = path.split(/[\\/]/).pop();
     return make('details', {}, make('summary', { textContent: `${label}: ${name}` }),
       make('p', { textContent: path, style: 'overflow-wrap: anywhere' }));
   };
+  mark(null);
   const sources = [
     sourceEntry('Opened file', stage.item.path || stage.item.name),
     ...(model.sourceFiles ?? []).map(path => sourceEntry('Embedded source', path)),
@@ -641,7 +733,7 @@ function showAbout() {
       image.onload = image.onerror = () => URL.revokeObjectURL(url);
       image.src = url;
       card.append(image, make('button', { type: 'button', textContent: 'Save as PNG', onclick: () => savePicture(i) }),
-        ...(canSwap(texture) ? [make('button', { type: 'button', textContent: 'Replace...', ariaLabel: `Replace ${texture.name}`, title: 'Put another picture in the model. Nothing else in the file changes.', onclick: () => pickPicture(i) })] : []));
+        ...(canSwap(texture) ? [make('button', { type: 'button', textContent: 'Edit', ariaLabel: `Edit ${texture.name}`, title: 'Paint on the picture. It is saved in the model when you are done.', onclick: () => editPicture(i) }), make('button', { type: 'button', textContent: 'Replace...', ariaLabel: `Replace ${texture.name}`, title: 'Put another picture in the model. Nothing else in the file changes.', onclick: () => pickPicture(i) })] : []));
     }).catch(error => card.append(make('p', { textContent: explain(error) })));
     else card.append(...[make('p', { textContent: 'The picture could not be found.' }), canSwap(texture) && make('button', { type: 'button', textContent: 'Add a picture...', ariaLabel: `Add a picture for ${texture.name}`, onclick: () => pickPicture(i) })].filter(Boolean));
     return card;
@@ -653,18 +745,20 @@ function showAbout() {
     ...notes.map(textContent => make('p', { textContent, className: 'warning', style: 'margin: 6px 0' })),
     pictures.length ? section(`Textures (${pictures.length})`, true,
       make('button', { type: 'button', textContent: 'Export all textures', disabled: !model.textures.some(texture => texture.read), onclick: exportTextures }), ...pictures) : null,
-    model.meshes.length ? section(`Parts (${model.meshes.length})`, model.meshes.length < 12, partList(model)) : null,
+    lookBox(section),
+    model.meshes.length ? section(`Parts (${model.meshes.length})`, model.meshes.length < 12, partBox(model)) : null,
     ModelFaces.namesOf(model).length ? section(`Expressions (${ModelFaces.namesOf(model).length})`, false, list(ModelFaces.namesOf(model).map(({ name, k }) => `${ModelFaces.TITLES[k]}: morph ${name}`))) : null,
     roles.length ? section(`Animations the games start by themselves (${roles.filter(({ here }) => here).length} of ${roles.length})`, false, list(rolesText(roles.filter(({ here }) => here), false)), make('p', { textContent: 'Not here. A character only needs the ones its game uses:' }), list(rolesText(roles.filter(({ here }) => !here), true))) : null,
-    model.bones.length ? section(`Bones (${model.bones.length})`, false, list(model.bones.map(bone => bone.name))) : null
+    model.bones.length ? section(`Bones (${model.bones.length})`, false, make('p', { textContent: 'Click a bone to see where it is.' }), make('ul', {}, ...model.bones.map((bone, i) => markLine(bone.name, { bone: i })))) : null
   ].filter(Boolean));
+  box.stage = stage.plain;
 }
 
 function showModelChoices() {
   const variants = file?.model.variants ?? [];
   $('modelChoiceLine').hidden = variants.length < 2;
   $('modelChoice').replaceChildren(...variants.map((variant, i) =>
-    make('option', { value: String(i), textContent: variant.name })));
+    make('option', { value: String(i), textContent: variant.bare ? `${variant.name} (nothing to see)` : variant.name })));
   $('modelChoice').value = String(file?.model.variantIndex ?? 0);
 }
 
@@ -752,7 +846,27 @@ async function chooseModel() {
   } finally { $('modelChoice').disabled = false; }
 }
 
-function partList(model) {
+function markLine(text, place, ...more) {
+  const line = make('li', {}, make('button', { type: 'button', className: 'finder', textContent: text, title: 'Show where it is', onclick: () => mark(place) }), ...more);
+  line.dataset.mark = place.bone === undefined ? `part ${place.part} ${place.group}` : `bone ${place.bone}`;
+  return line;
+}
+
+function partBox(model) {
+  const box = make('div'), all = make('button', { type: 'button', textContent: 'Show all parts', onclick: () => {
+    for (const [place, { mode }] of [...stage.looks]) if (mode === 'hidden') stage.looks.delete(place);
+    view.setLooks(stage.looks);
+    fill();
+  } });
+  const fill = (whole = true) => {
+    all.disabled = ![...stage.looks.values()].some(({ mode }) => mode === 'hidden');
+    if (whole) box.replaceChildren(make('p', { textContent: 'Click a part here or in the picture to find it.' }), all, partList(model, fill));
+  };
+  fill();
+  return box;
+}
+
+function partList(model, refill) {
   return make('ul', {}, ...model.meshes.flatMap((mesh, i) => {
     if (!ModelBuild.isDrawn(mesh)) return [make('li', { textContent: `${mesh.name}: ${count(mesh.indices.length / 3, 'triangle')}, hidden helper` })];
     return mesh.groups.map((group, k) => {
@@ -780,11 +894,24 @@ function partList(model) {
         update();
         view.setLooks(stage.looks);
       }
-      pick.onchange = apply;
+      const only = make('button', { type: 'button', textContent: 'Show only this', ariaLabel: `Show only ${name}`, onclick: () => {
+        model.meshes.forEach((other, a) => other.groups.forEach((_, b) => {
+          const spot = `${a} ${b}`;
+          if (spot !== place) stage.looks.set(spot, { mode: 'hidden', opacity: 1, cutoff: 0.5 });
+          else if (stage.looks.get(spot)?.mode === 'hidden') stage.looks.delete(spot);
+        }));
+        view.setLooks(stage.looks);
+        refill();
+      } });
+      controls.append(only);
+      pick.onchange = () => {
+        apply();
+        refill(false);
+      };
       opacity.oninput = cutoff.oninput = apply;
       update();
       const source = material?.alphaSource ? make('small', { textContent: `OMT transparency estimate: ${Math.round((1 - material.colour[3]) * 100)}%` }) : null;
-      return make('li', {}, make('span', { textContent: `${name}: ${count(group.count / 3, 'triangle')} ` }), source, controls);
+      return markLine(`${name}: ${count(group.count / 3, 'triangle')}`, { part: i, group: k }, source, controls);
     });
   }));
 }
@@ -816,34 +943,191 @@ function rolesText(roles, withGames) {
   return [...lines].map(([text, names]) => `${names.join(', ')}: ${text}`);
 }
 
-const canSwap = texture => !texture.painted && isGranny(stage.item) && !stage.item.data && files.includes(stage.item);
+const canSwap = texture => !texture.painted && (isGranny(stage.item) || isKrabby(stage.item)) && !stage.item.data && files.includes(stage.item);
 
 function pickPicture(i) {
-  swapping = { item: stage.item, i };
+  swapping = { item: stage.item, i, omt: stage.plain.omt };
   $('newPicture').click();
 }
 
 async function swapPicture() {
   const [data] = $('newPicture').files, { item, i } = swapping;
   $('newPicture').value = '';
-  if (!data) return;
+  if (data && typeof i === 'string') {
+    try {
+      const picture = await ModelImage.decode(new Uint8Array(await data.arrayBuffer())), { omt } = swapping;
+      if (confirm(`Put ${data.name} in ${omt.name}? It replaces the picture ${i}. The first version of a file is kept with .bak after its name.`)) await putLook({ item, omt }, i, picture);
+      else status('Nothing changed');
+    } catch (error) {
+      status(`The picture was not changed: ${explain(error)}`);
+    }
+    return;
+  }
+  if (data) await putPicture(item, i, data.name, async () => ModelImage.decode(new Uint8Array(await data.arrayBuffer())).catch(() => {
+    throw new Error(`${data.name} is not a picture that can be read. Use a PNG, JPG, BMP or TGA.`);
+  }));
+}
+
+async function editPicture(i) {
+  const { item, model } = stage, texture = model.textures[i];
   try {
-    const texture = (await readModel(item)).textures[i], picture = await ModelImage.decode(new Uint8Array(await data.arrayBuffer())).catch(() => {
-      throw new Error(`${data.name} is not a picture that can be read. Use a PNG, JPG, BMP or TGA.`);
-    }), { width, height, data: pixels } = picture, inOMT = Boolean(texture.omt) || extensionOf(item.name) === 'grn';
-    const omt = texture.omt ?? beside(item, `${stemOf(item.name)}.omt`), old = omt && await bytesOf(omt), fresh = { ...texture, width, height, read: () => pixels }, made = [];
-    if (!inOMT) made.push({ name: item.name, at: item, bytes: ModelGame.withPicture(await bytesOf(item), i, { width, height, data: pixels }) });
+    const { width, height } = texture, next = await PicturePaint.open({
+      image: { width, height, data: new Uint8ClampedArray(texture.read()) }, title: texture.name, ground: isKrabby(item) ? [255, 255, 255, 255] : null,
+      note: isKrabby(item) ? 'The game needs pictures of 256 × 256, which cannot be see-through.' : ''
+    });
+    if (next) await putPicture(item, i, 'your picture', async () => next);
+  } catch (error) {
+    status(`The picture was not changed: ${explain(error)}`);
+  }
+}
+
+// "read" gives the new picture, and "title" is what it is called in the messages.
+async function putPicture(item, i, title, read) {
+  try {
+    const texture = (await readModel(item)).textures[i], picture = await read(), { width, height, data: pixels } = picture, inOMT = Boolean(texture.omt) || extensionOf(item.name) === 'grn';
+    const near = isKrabby(item) ? null : beside(item, `${stemOf(item.name)}.omt`), omt = texture.omt ?? (inOMT || near && folderOf(near.path) === folderOf(item.path) ? near : null), old = omt && await bytesOf(omt), fresh = { ...texture, width, height, read: () => pixels }, made = [];
+    if (isKrabby(item)) {
+      const at = texture.source ?? { dir: await texturesFolder(item.dir) };
+      made.push({ name: texture.source?.name ?? texture.name, at, bytes: ModelPRO.toBMP(ModelImage.resize(picture, 256, 256)) });
+    } else if (!inOMT) made.push({ name: item.name, at: item, bytes: ModelGame.withPicture(await bytesOf(item), i, { width, height, data: pixels }) });
     if (inOMT || old && ModelImage.texturesOf(ModelImage.readOMT(old)).some(({ name }) => name.toLowerCase() === ModelImage.stem(texture.name).toLowerCase())) made.push({ name: omt?.name ?? `${stemOf(item.name)}.omt`, at: omt ?? item, bytes: ModelImage.buildOMT([fresh], old) });
-    const title = made.map(({ name }) => name).join(' and ');
-    if (!confirm(`Put ${data.name} in ${title}${texture.read ? `? It replaces the picture ${texture.name}, which cannot be brought back unless you have a copy.` : '?'}`)) {
+    const targets = made.map(({ name }) => name).join(' and ');
+    if (!confirm(`Put ${title} in ${targets}${texture.read ? `? It replaces the picture ${texture.name}.` : '?'} The first version of a file is kept with .bak after its name.`)) {
       status('Nothing changed');
       return;
     }
     for (const { name, at, bytes } of made) await write([{ name, bytes }], at);
     await reopen();
-    status(`${data.name} is now in ${title} at ${width} × ${height}`);
+    status(`${title[0].toUpperCase()}${title.slice(1)} is now in ${targets} at ${isKrabby(item) ? '256 × 256' : `${width} × ${height}`}`);
   } catch (error) {
     status(`The picture was not changed: ${explain(error)}`);
+  }
+}
+
+// The pictures in the OMT file that the model does not name itself: blinking, other looks and so on.
+const canAdd = () => Boolean(stage?.plain.omt && files.includes(stage.item) && !stage.item.data);
+const taskOf = name => {
+  const { kind, textures, pictures } = stage.plain, isOld = kind === 'grn';
+  if (name === 'blink') return 'Blinking';
+  if (name === 'blink2') return isOld ? 'Blinking, the middle of it with the eyes shut' : 'The game does not use it';
+  if (isOld) return `For the script command "texture ${familyOf(stage.item.name)} ${name}"`;
+  const [letter] = [...ModelGame.lettersFor(textures, pictures)].find(([, set]) => [...set.values()].some(look => look.name === name)) ?? [], [reel] = [...ModelGame.reelsFor(pictures)].find(([, list]) => list.some(look => look.name === name)) ?? [];
+  if (letter) return `Look ${letter.charCodeAt(0) - 65}`;
+  return reel ? `Moving picture, for the script command animtex` : 'No known use';
+};
+
+function lookBox(section) {
+  const { omt, looks } = stage.plain;
+  if (!omt) return null;
+  const cards = looks.map(look => {
+    const { name } = look, card = make('div', { className: 'entry' }, make('div', { textContent: name }), make('p', { textContent: taskOf(name) }));
+    const button = (textContent, onclick, title = '') => make('button', { type: 'button', textContent, ariaLabel: `${textContent.replace('...', '')} ${name}`, title, onclick });
+    try {
+      const picture = lookOf(look);
+      card.firstChild.textContent = `${name} (${picture.width} × ${picture.height})`;
+      pictureLink(picture).then(url => {
+        const image = make('img', { alt: name });
+        image.onload = image.onerror = () => URL.revokeObjectURL(url);
+        image.src = url;
+        card.children[1].after(image);
+      }).catch(error => card.append(make('p', { textContent: explain(error) })));
+      card.append(button('Save as PNG', async () => download(await ModelImage.toPNG({ ...picture, data: picture.read() }), `${name}.png`)), canAdd() && button('Edit', () => editLook(name)));
+    } catch (error) {
+      card.append(make('p', { textContent: explain(error) }));
+    }
+    if (canAdd()) card.append(button('Replace...', () => pickPicture(name)), button('Remove', () => removeLook(name), 'Takes the picture out of the .omt file'));
+    return card;
+  });
+  return section(`Blinking and other looks (${looks.length})`, true, ...[make('p', { textContent: `These pictures are in ${omt.name}. The game puts them on the model by itself or when a scene or script asks for it.` }), canAdd() && make('button', { type: 'button', id: 'addLook', textContent: 'Add a picture...', onclick: openLook }), ...cards]);
+}
+
+// Puts a picture in the OMT file under this name. "like" is the picture it was made from.
+async function putLook({ item, omt }, name, picture, like = null) {
+  await write([{ name: omt.name, bytes: ModelImage.buildOMT([{ ...picture, name: `${name}.bmp`, read: () => picture.data, exact: true, like }], await bytesOf(omt)) }], omt);
+  await reopen();
+  if (stage?.item.path === item.path) status(`${name} is now in ${omt.name}`);
+}
+
+const lookNamed = name => lookOf(stage.plain.pictures.find(look => look.name === name));
+const paintLook = (name, from) => {
+  const { width, height, read } = lookNamed(from);
+  return PicturePaint.open({ image: { width, height, data: new Uint8ClampedArray(read()) }, title: name });
+};
+
+async function editLook(name) {
+  const at = { item: stage.item, omt: stage.plain.omt };
+  try {
+    const next = await paintLook(name, name);
+    if (!next) return;
+    if (confirm(`Put your picture in ${at.omt.name}? It replaces the picture ${name}. The first version of a file is kept with .bak after its name.`)) await putLook(at, name, next);
+    else status('Nothing changed');
+  } catch (error) {
+    status(`The picture was not changed: ${explain(error)}`);
+  }
+}
+
+async function removeLook(name) {
+  const { item, plain: { omt } } = stage;
+  if (!confirm(`Remove the picture ${name} from ${omt.name}? The first version of a file is kept with .bak after its name.`)) return;
+  try {
+    await write([{ name: omt.name, bytes: ModelImage.withoutPicture(await bytesOf(omt), name) }], omt);
+    await reopen();
+    if (stage?.item.path === item.path) status(`Removed ${name} from ${omt.name}`);
+  } catch (error) {
+    status(`The picture was not removed: ${explain(error)}`);
+  }
+}
+
+// What can still be added to this model: [name, what it is for].
+function newLooks() {
+  const { kind, textures, pictures } = stage.plain, has = name => pictures.some(look => look.name === name), choices = [];
+  if (!has('blink')) choices.push(['blink', 'Blinking']);
+  else if (kind === 'grn' && !has('blink2')) choices.push(['blink2', 'Blinking, the middle of it with the eyes shut']);
+  if (kind !== 'grn') {
+    for (const name of new Set(textures.map(texture => ModelImage.stem(texture.name)).filter(has))) {
+      let number = 1;
+      while (number < 26 && has(name + ModelGame.letterOf(number))) number++;
+      if (number < 26) choices.push([name + ModelGame.letterOf(number), `Look ${number} of ${name}`]);
+    }
+    for (const [name, list] of ModelGame.reelsFor(pictures)) if (list.length < 99) choices.push([name + String(list.length + 1).padStart(2, '0'), `Next moving picture of ${name}`]);
+  }
+  return [...choices, ['', kind === 'grn' ? 'For the script command texture' : 'Something else']];
+}
+
+function openLook() {
+  const { textures, pictures } = stage.plain, main = pictures.find(({ name }) => textures.some(texture => ModelImage.stem(texture.name) === name));
+  $('lookFor').replaceChildren(...newLooks().map(([value, textContent]) => make('option', { value, textContent })));
+  $('lookFrom').replaceChildren(...pictures.map(({ name }) => make('option', { value: name, textContent: name })));
+  $('lookFrom').value = (main ?? pictures[0])?.name ?? '';
+  $('lookDialog').at = { item: stage.item, omt: stage.plain.omt };
+  showLook();
+  $('lookDialog').showModal();
+}
+
+function showLook() {
+  const name = $('lookFor').value, from = [...$('lookFrom').options].map(({ value }) => value).find(value => name === value + name.at(-1) && /[B-Z]$/.test(name));
+  $('lookName').value = name;
+  $('lookName').readOnly = Boolean(name);
+  if (from) $('lookFrom').value = from;
+  $('lookText').textContent = '';
+}
+
+async function addLook(file) {
+  const { at } = $('lookDialog'), name = $('lookName').value.trim(), from = $('lookFrom').value, wrong = !/^[\w -]{1,31}$/.test(name) ? 'Type a name with at most 31 letters and numbers.' : stage.plain.pictures.some(look => look.name === name) ? `There is already a picture called ${name}.` : stage.item !== at.item ? 'Another model was opened.' : '';
+  $('lookText').textContent = wrong;
+  if (wrong) return;
+  try {
+    const picture = file ? await ModelImage.decode(new Uint8Array(await file.arrayBuffer())).catch(() => {
+      throw new Error(`${file.name} is not a picture that can be read. Use a PNG, JPG, BMP or TGA.`);
+    }) : null;
+    $('lookDialog').close();
+    // Without a change in the paint window the copy itself is what the user wants.
+    const { width, height, read } = lookNamed(from), next = picture ?? await paintLook(name, from) ?? (confirm(`Add ${name} as a copy of ${from}, without changes?`) ? { width, height, data: read() } : null);
+    if (next) await putLook(at, name, next, from);
+    else status('Nothing was added');
+  } catch (error) {
+    if ($('lookDialog').open) $('lookText').textContent = explain(error);
+    else status(`The picture was not added: ${explain(error)}`);
   }
 }
 
@@ -878,22 +1162,24 @@ async function exportTextures() {
 }
 
 function showFiles() {
-  const wanted = $('findModel').value.trim().toLowerCase(), kind = $('kind').value;
+  const wanted = $('findModel').value, kind = $('kind').value, names = GameFolder.labels(files.map(({ name, path }) => ({ path, handle: { name } })));
   $('files').replaceChildren(...files.flatMap((item, i) => {
-    const { name, path } = item;
-    if (!name.toLowerCase().includes(wanted) || kind && kindOf(item) !== kind) return [];
-    return [make('option', { value: i, textContent: name })];
+    const { path } = item;
+    if (!GameFolder.matches(path, wanted) || kind && kindOf(item) !== kind) return [];
+    return [make('option', { value: i, textContent: names[i], title: path })];
   }));
   $('files').value = selected;
   $('fileCount').textContent = `${$('files').options.length} of ${files.length} files`;
+  updateButtons();
 }
 
-async function scan(dir, path = '', found = { models: [], images: [] }) {
+async function scan(dir, path = '', found = { models: [], images: [], programs: [] }) {
   for await (const entry of dir.values()) {
     const item = { name: entry.name, path: path + entry.name, handle: entry, dir };
     if (entry.kind === 'directory') await scan(entry, `${path}${entry.name}/`, found);
     else if (TYPES.test(entry.name)) found.models.push(item);
-    else if (IMAGES.test(entry.name) || /\.omt$|_blink\d+\.txt$/i.test(entry.name)) found.images.push(item);
+    else if (/\.exe$/i.test(entry.name) && /spongebob/i.test(entry.name)) found.programs.push(item);
+    else if (IMAGES.test(entry.name) || /\.omt$|_blink\d+\.(sbt|cat|rat|txt)$/i.test(entry.name)) found.images.push(item);
   }
   return found;
 }
@@ -903,6 +1189,8 @@ async function listFiles() {
   const found = await scan(folder);
   files = found.models.sort((a, b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path));
   images = found.images;
+  programs = found.programs;
+  krabbyMoves = null;
   sharedTextureIndex = null;
   sharedCanvases.clear();
   movers = new Set(files.filter(item => isGranny(item) && !isModelName(item.name)).flatMap(item => {
@@ -1045,7 +1333,7 @@ function showMend() {
 
 async function saveMend() {
   const item = mendItem(), { animation, bones } = mendOf(moving);
-  if (!item || !confirm(`Save the fitted animation in ${item.name}? This replaces the file, so keep a copy if you want the old one back.`)) return;
+  if (!item || !confirm(`Save the fitted animation in ${item.name}? This replaces the file. Its first version is kept as ${item.name}.bak.`)) return;
   try {
     const bytes = ModelGame.withTracks(await bytesOf(item), animation, bones);
     await write([{ name: item.name, bytes }], item);
@@ -1063,12 +1351,18 @@ function setAnimation(animation) {
 
 function updateButtons() {
   const type = file ? extensionOf(file.item.name) : '', ready = Boolean(!opening && stage && hasShape(stage.model));
+  $('reload').disabled = Boolean(opening) || !file?.inside;
   $('toGLB').disabled = !ready || type === 'glb';
   $('toFBX').disabled = !ready || type === 'fbx';
   $('toGR2').disabled = !ready || type === 'gr2';
   $('toGRN').disabled = !ready || type === 'grn';
+  $('toPRO').disabled = !ready || type === 'pro' || !stage.model.meshes.some(ModelBuild.isDrawn);
   $('front').disabled = !ready;
-  $('snap').disabled = !ready;
+  $('snap').disabled = $('angle').disabled = !ready;
+  $('film').disabled = !filming && (!ready || !moving?.duration && !extra?.duration && !$('turning').checked);
+  $('film').textContent = filming ? 'Stop filming' : 'Save as video';
+  $('convertListed').disabled = !batching && !listed().length;
+  $('convertListed').textContent = batching ? 'Stop converting' : 'Convert the listed models to GLB';
   ['play', 'time', 'speed', 'frameBack', 'frameOn', 'again', 'timeStart', 'timeEnd'].forEach(id => { $(id).disabled = !moving?.duration && !extra?.duration; });
   ['animation', 'together'].forEach(id => { $(id).disabled = $(id).options.length < 2; });
   const hasAnimations = Array.from($('animation').options).some(option => option.value);
@@ -1077,6 +1371,7 @@ function updateButtons() {
 
 function setStage(item, model, first = true) {
   stage = model && { item, model, plain: model, looks: new Map() };
+  if (filming) Object.assign(filming, { stopped: true, left: true });
   view.setLooks(stage?.looks ?? new Map());
   worn = [];
   costume = null;
@@ -1113,10 +1408,12 @@ async function openItem(item, extras = [], was = null) {
     file = next;
     showModelChoices();
     selected = files.indexOf(item);
-    if (inside && !item.path.toLowerCase().includes($('findModel').value.trim().toLowerCase())) $('findModel').value = '';
+    if (inside && !GameFolder.matches(item.path, $('findModel').value)) $('findModel').value = '';
     if (inside && $('kind').value && $('kind').value !== kindOf(item)) $('kind').value = '';
     showFiles();
     $('filename').textContent = item.name;
+    $('filename').title = item.path;
+    GameFolder.opened(item.path, false, files.includes(item));
     $('standsOn').hidden = !alone;
     $('shownOn').replaceChildren(...partners.map(({ other }) => make('option', { value: other.path, textContent: other.name, title: other.path })), make('option', { value: '', textContent: 'No model, only bones' }));
     $('shownOn').value = chosen;
@@ -1165,13 +1462,13 @@ async function standOn() {
 }
 
 const stateNow = () => ({
-  variantIndex: file?.model.variantIndex ?? 0,
+  variantIndex: file?.model.variantIndex ?? null,
   shownOn: $('shownOn').value, choices: ['animation', 'together'].map(id => [id, $(id).value]), mood: $('mood').value, paint: stage?.paint ?? '', looks: stage?.looks, costume: costume?.item.path, worn: worn.map(({ item, holder }) => ({ path: item.path, holder })),
   camera: { ...view.camera, target: [...view.camera.target] }, passed, playing
 });
 
 async function putBack(was) {
-  if (was.variantIndex && file?.model.variants?.[was.variantIndex]) {
+  if (was.variantIndex !== null && was.variantIndex !== file?.model.variantIndex && file?.model.variants?.[was.variantIndex]) {
     $('modelChoice').value = String(was.variantIndex);
     await chooseModel();
   }
@@ -1277,7 +1574,7 @@ async function namesIn(dir) {
 
 async function store(made, { dir, path }) {
   const names = await namesIn(dir), known = made.filter(({ name }) => names.has(name.toLowerCase()));
-  if (known.length && !confirm(`Replace the existing ${known.map(({ name }) => path + names.get(name.toLowerCase()).name).join(', ')}?`)) return false;
+  if (known.length && !confirm(`Replace the existing ${known.map(({ name }) => path + names.get(name.toLowerCase()).name).join(', ')}? The first version of a file is kept with .bak after its name.`)) return false;
   await write(made, { dir, path });
   status(`Saved ${made.map(({ name }) => path + (names.get(name.toLowerCase())?.name ?? name)).join(', ')}`);
   return true;
@@ -1286,9 +1583,17 @@ async function store(made, { dir, path }) {
 async function write(made, { dir }) {
   const names = await namesIn(dir);
   for (const { name, bytes } of made) {
-    const handle = names.get(name.toLowerCase()) ?? await dir.getFileHandle(name, { create: true }), writable = await handle.createWritable();
+    const known = names.get(name.toLowerCase());
+    // The first version of a replaced file is kept, like the scene editors do with the EXE.
+    if (known && !names.has(`${known.name}.bak`.toLowerCase())) {
+      const copy = await (await dir.getFileHandle(`${known.name}.bak`, { create: true })).createWritable();
+      await copy.write(await known.getFile());
+      await copy.close();
+    }
+    const handle = known ?? await dir.getFileHandle(name, { create: true }), writable = await handle.createWritable();
     await writable.write(bytes);
     await writable.close();
+    GameFolder.tellSaved(name);
   }
   await listFiles();
   showAnimations();
@@ -1363,7 +1668,7 @@ async function share(keep) {
 }
 
 function openGame(type) {
-  const family = familyOf(file.item.name), title = stemOf(file.item.name), models = files.filter(item => item !== file.item && extensionOf(item.name) === type && isModelName(item.name)), guess = models.find(item => stemOf(item.name).toLowerCase() === title.toLowerCase()) ?? models.filter(item => familyOf(item.name) === family || title.toLowerCase().startsWith(`${familyOf(item.name)}_`)).sort((a, b) => familyOf(b.name).length - familyOf(a.name).length)[0];
+  const family = familyOf(file.item.name), title = stemOf(file.item.name), models = files.filter(item => item !== file.item && extensionOf(item.name) === type && (type === 'pro' || isModelName(item.name))), guess = models.find(item => stemOf(item.name).toLowerCase() === title.toLowerCase()) ?? models.filter(item => familyOf(item.name) === family || title.toLowerCase().startsWith(`${familyOf(item.name)}_`)).sort((a, b) => familyOf(b.name).length - familyOf(a.name).length)[0];
   const animations = moving && !file.model.animations.includes(moving) ? [...file.model.animations, moving] : file.model.animations, hasParts = stage.item === file.item && file.model.meshes.length > 0;
   const row = (label, animation) => ({ label, animation, only: make('input', { type: 'checkbox', checked: /talk/i.test(animation?.name ?? ''), autocomplete: 'off' }), box: make('input', { type: 'checkbox', checked: true, ariaLabel: label }), input: make('input', { type: 'text', ariaLabel: `File name for ${label}`, autocomplete: 'off' }) });
   making = { type, title, parts: stage.model.meshes.filter(ModelBuild.isDrawn).map(mesh => ({ mesh, box: make('input', { type: 'checkbox', checked: true, autocomplete: 'off' }) })), rows: [...(hasParts ? [row('Model', null)] : []), ...animations.map(animation => row(`Animation: ${animation.name}`, animation))] };
@@ -1478,6 +1783,12 @@ function showUse() {
   $('match').options[0].textContent = plain ? 'None, this is a new model' : use === 'costume' ? 'Pick a character' : 'None, it was made on its own';
   ['partText', 'partList'].forEach(id => { $(id).hidden = plain; });
   nameFiles();
+  // A PRO file has all animations in it, so they have no names of their own.
+  if (making.type === 'pro') making.rows.forEach(({ animation, input, only, box }) => {
+    if (animation) [input, only.parentElement].forEach(node => { node.hidden = true; });
+    else box.disabled = true;
+    if (animation) input.nextElementSibling.hidden = true;
+  });
   showBoneRow();
   showMatch();
 }
@@ -1494,7 +1805,50 @@ async function buildWorn(use) {
   return { made, notes, partner: use === 'costume' ? partner : null };
 }
 
+async function texturesFolder(dir) {
+  const known = images.find(item => /(^|\/)textures\/[^/]+\.bmp$/i.test(item.path) && files.some(other => other.dir === dir && folderOf(folderOf(other.path).slice(0, -1)) === folderOf(folderOf(item.path).slice(0, -1))));
+  return known?.dir ?? dir;
+}
+
+// One PRO file has the shape and every animation. Its pictures are BMP files of 256 x 256 in another folder.
+async function buildKrabby() {
+  const { rows } = making, partner = fileAt($('match').value) ?? null, old = partner && await readModel(partner), name = checkName(rows[0].input.value.trim().replace(/\.pro$/i, '')), animations = rows.filter(({ animation, box }) => animation && box.checked).map(({ animation }) => animation);
+  if (name.length > 27) throw new Error('The game can only use names of up to 27 letters for its models.');
+  const stranger = animations.find(animation => !sharedBones(stage.model, animation));
+  if (stranger) throw new Error(`The animation "${stranger.name}" does not belong to this model.`);
+  const source = { ...stage.model, animations: animations.map(suited) }, fits = old && ModelScene.compare(source, old).fits, { model, notes } = ModelBuild.prepare(fits ? ModelScene.refit(source, old) : source), moves = await movesOf(partner?.name ?? name), taken = new Set(), made = [];
+  // What the file does not have itself comes from the model of the game, when that has the same bones.
+  if (fits && old.animations.length && !model.animations.some(animation => animation.name === ModelPRO.WHOLE)) model.animations.push(old.animations.at(-1));
+  if (model.animations.length) {
+    const lost = moves.filter(move => !fits && move.first < move.last && !model.animations.some(animation => ModelScene.titleOf(animation.name).toUpperCase() === move.name || ModelScene.titleOf(animation.name) === ModelPRO.WHOLE)).map(move => move.name);
+    if (lost.length) notes.push(`The model stands still in these animations of the game, because the file does not have them: ${[...new Set(lost)].join(', ')}.`);
+  }
+  if (ModelFaces.namesOf(stage.model).length) notes.push('Expressions were left out, because a PRO file cannot hold them.');
+  const heightOf = ({ meshes }) => {
+    const tall = meshes.filter(ModelBuild.isDrawn).flatMap(mesh => mesh.positions.filter((_, i) => i % 3 === 2));
+    return tall.reduce((a, b) => Math.max(a, b), -Infinity) - tall.reduce((a, b) => Math.min(a, b), Infinity);
+  };
+  let size = old ? heightOf(old) / heightOf(model) : 1;
+  if (!(size > 0 && Number.isFinite(size)) || size > 0.5 && size < 2) size = 1;
+  else notes.push(`The model was made ${Number(size.toPrecision(3))} times as large, to be as tall as ${partner.name}.`);
+  const textures = model.textures.map((texture, i) => {
+    const original = stage.model.textures[i], kept = original?.source && ModelImage.stem(original.name).length <= 8, known = old?.textures.find(other => ModelImage.stem(other.name).toLowerCase() === ModelImage.stem(texture.name).toLowerCase());
+    let title = kept ? ModelImage.stem(original.name) : known ? ModelImage.stem(known.name) : ModelImage.stem(texture.name).replace(/\W/g, '').slice(0, 8) || 'TEXTURE', number = 2;
+    const base = title;
+    while (taken.has(title.toLowerCase())) title = `${base.slice(0, 8 - String(number).length)}${number++}`;
+    taken.add(title.toLowerCase());
+    const file = `${title.toUpperCase()}.BMP`;
+    const pixels = kept ? null : texture.read(), before = known?.read && known.width === texture.width && known.height === texture.height ? known.read() : null;
+    // A picture that the game already has stays as it is.
+    if (!kept && !(before && ModelImage.stem(known.name) === title && before.every((value, k) => k % 4 === 3 || Math.abs(value - pixels[k]) < 2))) made.push({ name: file, picture: true, bytes: ModelPRO.toBMP(ModelImage.resize({ width: texture.width, height: texture.height, data: pixels }, 256, 256)) });
+    return { ...texture, name: file };
+  });
+  const { bytes, notes: more } = ModelPRO.write({ ...model, textures }, model.animations, moves, size);
+  return { made: [{ name: `${name}.pro`, bytes }, ...made], notes: [...notes, ...more], partner };
+}
+
 async function buildGame() {
+  if (making.type === 'pro') return buildKrabby();
   if ($('useAs').value !== 'model') return buildWorn($('useAs').value);
   const { type, rows } = making, partner = fileAt($('match').value) ?? null, chosen = rows.filter(({ box }) => box.checked), animations = chosen.map(({ animation }) => animation).filter(Boolean), names = chosen.map(({ input }) => checkName(input.value.trim().replace(new RegExp(`\\.${type}$`, 'i'), '')));
   if (!chosen.length) throw new Error('Tick at least one file to make.');
@@ -1524,9 +1878,14 @@ async function makeGame(keep) {
       item.bytes = ModelImage.buildOMT(item.textures, known ? new Uint8Array(await (await known.getFile()).arrayBuffer()) : null);
     }
     if (keep) {
-      if (!await store(made, target)) {
+      const pictures = made.filter(({ picture }) => picture), dir = pictures.length ? await texturesFolder(target.dir) : null, apart = dir && dir !== target.dir;
+      if (!await store(apart ? made.filter(({ picture }) => !picture) : made, target)) {
         status('Not saved');
         return;
+      }
+      if (apart) {
+        const said = $('status').textContent;
+        status(await store(pictures, { dir, path: folderOf(images.find(item => item.dir === dir)?.path ?? '') }) ? `${said}. ${$('status').textContent}` : `${said}. The pictures were not saved`);
       }
     } else {
       for (const { bytes, name } of made) {
@@ -1552,13 +1911,14 @@ function openPicked(list) {
   $('picker').value = '';
   if (!picked.length) return;
   if (main) openItem(main, picked.filter(item => item !== main));
-  else status('Pick a GLB, FBX, GR2 or GRN file. Pictures can be picked together with it.');
+  else status('Pick a GLB, FBX, GR2, GRN or PRO file. Pictures can be picked together with it.');
 }
 
 async function reconnect() {
   try {
     if (await GameFolder.reconnect(folder)) {
       await listFiles();
+      await openLinked();
       return;
     }
     status('Access was not allowed. Click anywhere to try again.');
@@ -1566,6 +1926,156 @@ async function reconnect() {
     status(explain(error));
   }
   document.addEventListener('click', reconnect, { once: true });
+}
+
+const SAVED = ['ground', 'speed', 'again', 'blinking'];
+
+function remembered() {
+  try {
+    return JSON.parse(localStorage.getItem('modelEditor')) ?? {};
+  } catch {
+    return {};
+  }
+}
+
+function keepSettings() {
+  const boxes = [...document.querySelectorAll('[data-layer]')].map(box => [box.dataset.layer, box.checked]);
+  localStorage.setItem('modelEditor', JSON.stringify({ ...Object.fromEntries(SAVED.map(id => [id, $(id).type === 'checkbox' ? $(id).checked : $(id).value])), layers: Object.fromEntries(boxes) }));
+}
+
+function useSettings() {
+  const { layers = {}, ...saved } = remembered();
+  SAVED.filter(id => id in saved).forEach(id => {
+    if ($(id).type === 'checkbox') $(id).checked = saved[id];
+    else if ([...$(id).options].some(({ value }) => value === saved[id])) $(id).value = saved[id];
+  });
+  view.set('ground', $('ground').value);
+  document.querySelectorAll('[data-layer]').forEach(box => {
+    box.checked = layers[box.dataset.layer] ?? box.checked;
+    view.set(box.dataset.layer, box.checked);
+  });
+}
+
+const openLinked = () => GameFolder.openLinked(files, index => openItem(files[index]));
+
+// Marks a part or a bone in the picture and in the lists. Marking it again takes the mark away.
+function mark(next, reveal = false) {
+  const same = next && marked && !reveal && next.bone === marked.bone && next.part === marked.part && next.group === marked.group;
+  marked = same ? null : next;
+  view.setMark(marked);
+  const key = marked && (marked.bone === undefined ? `part ${marked.part} ${marked.group}` : `bone ${marked.bone}`);
+  document.querySelectorAll('#about [data-mark]').forEach(line => {
+    const chosen = line.dataset.mark === key;
+    line.classList.toggle('marked', chosen);
+    if (!chosen || !reveal) return;
+    line.closest('details').open = true;
+    line.scrollIntoView({ block: 'nearest' });
+  });
+}
+
+function pickAt(x, y) {
+  const found = view.pick(x, y);
+  mark(found && { part: found.part, group: found.group }, true);
+  if (found) status(found.part < stage.model.meshes.length ? `This is the part ${found.name}` : `This is ${found.name}, from something attached`);
+  else status('');
+}
+
+const VIEWS = { front: [0, 0], back: [Math.PI, 0], left: [Math.PI / 2, 0], right: [-Math.PI / 2, 0], above: [0, 1.5], below: [0, -1.5] };
+
+function lookFrom(side) {
+  if (VIEWS[side] && stage) view.look(...VIEWS[side]);
+  $('angle').value = '';
+}
+
+// Films one round of the animation, or more rounds if it is very short. Without an animation it films one turn.
+// Every picture is drawn for its own moment, so the video has the right speed on a slow computer too.
+async function film() {
+  if (filming) {
+    filming.stopped = true;
+    return;
+  }
+  const shown = moving?.duration ? moving : extra, speed = Number($('speed').value), turning = $('turning').checked;
+  const name = [...new Set([stemOf(file.item.name), ...shown?.duration ? [stemOf(shown.name || 'animation')] : []])].join('_').replace(/[^\w .()-]+/g, '_');
+  const round = shown?.duration ? shown.duration / speed : 2 * Math.PI / 0.6, count = Math.max(1, Math.round(round * (shown?.duration && $('again').checked ? Math.max(1, Math.ceil(2 / round)) : 1) * ModelVideo.RATE));
+  const run = filming = { stopped: false }, was = { passed, playing, yaw: view.camera.yaw }, { width, height } = $('view');
+  mark(null);
+  setPlaying(false);
+  if (blinks) blinks.now = null;
+  updateButtons();
+  try {
+    const bytes = await ModelVideo.make({
+      width: Math.max(2, width & ~1), height: Math.max(2, height & ~1), count, stopped: () => run.stopped,
+      progress: done => status(`Filming: ${Math.round(done / count * 100)}%`),
+      draw: i => {
+        const seconds = i / ModelVideo.RATE;
+        if (shown?.duration) passed = $('again').checked ? seconds * speed : Math.min(shown.duration, seconds * speed);
+        if (turning) view.camera.yaw = was.yaw + seconds * 0.6;
+        blink(speed / ModelVideo.RATE);
+        wink(speed / ModelVideo.RATE);
+        view.pose(layersNow());
+        view.paint();
+        return $('view');
+      }
+    });
+    if (bytes) download(bytes, `${name}.webm`);
+    status(bytes ? `Made ${name}.webm` : 'Stopped. No video was saved.');
+  } catch (error) {
+    status(`The video could not be saved. ${explain(error)}`);
+  } finally {
+    filming = null;
+    // Another model may have been opened while filming.
+    if (!run.left) {
+      passed = was.passed;
+      view.camera.yaw = was.yaw;
+      view.pose(layersNow());
+      showTime();
+      setPlaying(was.playing);
+    }
+    updateButtons();
+  }
+}
+
+const listed = () => [...$('files').options].map(({ value }) => files[Number(value)]).filter(item => (isGranny(item) || isKrabby(item)) && kindOf(item) !== 'animation');
+
+// Converts every model in the list to GLB, in one ZIP file.
+async function convertListed() {
+  if (batching) {
+    batching.stopped = true;
+    return;
+  }
+  const items = listed(), made = [], failed = [], run = batching = { stopped: false };
+  try {
+    if (!items.length) {
+      status('There are no GR2, GRN or PRO models in the list.');
+      return;
+    }
+    if (!confirm(`Convert ${count(items.length, 'model')} in the list to GLB, in one ZIP file? Search or pick a kind first to convert fewer. Animations in separate files are not included.`)) return;
+    updateButtons();
+    for (const [i, item] of items.entries()) {
+      if (run.stopped) break;
+      status(`Converting ${i + 1} of ${items.length}: ${item.name}`);
+      await new Promise(resolve => setTimeout(resolve));
+      const known = cache.has(item);
+      try {
+        const model = await readModel(item);
+        // The folders are kept, since many models can have the same name.
+        const path = item.path.replace(/\.[^./]+$/, ''), name = made.some(other => other.name.toLowerCase() === `${path}.glb`.toLowerCase()) ? `${path}_${extensionOf(item.name)}.glb` : `${path}.glb`;
+        if (hasShape(model)) made.push({ name, bytes: await ModelGLB.write(bothSides(item, model), model.animations) });
+        else failed.push(item.name);
+      } catch {
+        failed.push(item.name);
+      }
+      if (!known && item !== file?.item && item !== stage?.item) cache.delete(item);
+    }
+    if (run.stopped) status('Stopped. Nothing was saved.');
+    else if (made.length) download(MediaEditorTools.zipFiles(made), 'models.zip');
+    if (!run.stopped) status(`Converted ${count(made.length, 'model')}.${failed.length ? ` Could not convert: ${failed.slice(0, 8).join(', ')}${failed.length > 8 ? ` and ${failed.length - 8} more` : ''}.` : ''}`);
+  } catch (error) {
+    status(`Convert failed: ${explain(error)}`);
+  } finally {
+    batching = null;
+    updateButtons();
+  }
 }
 
 async function reopen() {
@@ -1586,13 +2096,17 @@ async function refresh() {
 async function init() {
   try {
     view = ModelView.create($('view'));
+    useSettings();
     showAnimations();
     showAbout();
     updateButtons();
     const saved = await GameFolder.get();
     folder = saved.handle;
     if (!folder) status('Choose a mod folder on the main page first.');
-    else if (saved.granted) await listFiles();
+    else if (saved.granted) {
+      await listFiles();
+      await openLinked();
+    }
     else {
       status(`Click anywhere to allow access to "${folder.name}".`);
       document.addEventListener('click', reconnect, { once: true });
@@ -1610,7 +2124,7 @@ const ACTIONS = {
     view.pose(layersNow());
   },
   snap: async () => download(new Uint8Array(await (await view.snap()).arrayBuffer()), `${stemOf(file.item.name)}.png`),
-  import: () => $('picker').click(), refresh, toGLB: () => openShare('glb'), toFBX: () => openShare('fbx'), toGR2: () => openGame('gr2'), toGRN: () => openGame('grn'), front: () => view.focus(), play: togglePlay, blinkNow, frameBack: () => step(-1), frameOn: () => step(1),
+  film, convertListed, import: () => $('picker').click(), refresh, toGLB: () => openShare('glb'), toFBX: () => openShare('fbx'), toGR2: () => openGame('gr2'), toGRN: () => openGame('grn'), toPRO: () => openGame('pro'), front: () => view.focus(), play: togglePlay, blinkNow, frameBack: () => step(-1), frameOn: () => step(1),
   shareAll: () => sharing.items.forEach(({ box }) => { box.checked = true; }), shareNone: () => sharing.items.forEach(({ box }) => { box.checked = false; }), shareSave: () => share(true), shareSaveAs: () => share('choose'), shareDownload: () => share(false), shareClose: () => $('shareDialog').close(),
   previousAnimation: () => cycleAnimation(-1), nextAnimation: () => cycleAnimation(1),
   timeStart: () => seekTime(false), timeEnd: () => seekTime(true),
@@ -1632,6 +2146,15 @@ $('picker').addEventListener('change', () => openPicked($('picker').files));
 $('newPicture').addEventListener('change', swapPicture);
 $('kind').addEventListener('change', showFiles);
 $('paint').addEventListener('change', () => setPaint($('paint').value));
+$('lookFor').addEventListener('change', showLook);
+$('lookPaint').addEventListener('click', () => addLook(null));
+$('lookFile').addEventListener('click', () => $('lookPicture').click());
+$('lookPicture').addEventListener('change', () => {
+  const [picked] = $('lookPicture').files;
+  $('lookPicture').value = '';
+  if (picked) addLook(picked);
+});
+$('lookClose').addEventListener('click', () => $('lookDialog').close());
 $('blinking').addEventListener('change', () => {
   view.wink(null);
   if (blinks) Object.assign(blinks, { now: null, forced: false, wait: 1 });
@@ -1640,9 +2163,24 @@ $('blinking').addEventListener('change', () => {
 $('always').addEventListener('change', () => {
   if (blinks) blinks.wait = Math.min(blinks.wait, 1);
 });
+$('angle').addEventListener('change', () => lookFrom($('angle').value));
+[...SAVED.map($), ...document.querySelectorAll('[data-layer]')].forEach(item => item.addEventListener('change', keepSettings));
+$('turning').addEventListener('change', updateButtons);
 $('turning').addEventListener('change', () => { if (!circling) circling = requestAnimationFrame(now => circle(now)); });
 $('ground').addEventListener('change', () => view.set('ground', $('ground').value));
+let pressed = null;
+$('view').addEventListener('pointerdown', event => { pressed = event.button === 0 && !event.shiftKey ? [event.clientX, event.clientY] : null; });
+$('view').addEventListener('pointerup', event => {
+  if (!pressed || !stage || filming || Math.hypot(event.clientX - pressed[0], event.clientY - pressed[1]) > 4) return;
+  const { left, top } = $('view').getBoundingClientRect();
+  pickAt(event.clientX - left, event.clientY - top);
+});
 $('view').addEventListener('keydown', event => {
+  if (!event.ctrlKey && !event.metaKey && !event.altKey && /^[1-6]$/.test(event.key)) {
+    lookFrom(Object.keys(VIEWS)[Number(event.key) - 1]);
+    return;
+  }
+  if (event.key === 'Escape') mark(null);
   if (event.key === 'Home' || event.key === 'End') {
     event.preventDefault();
     seekTime(event.key === 'End');
@@ -1683,6 +2221,5 @@ $('time').addEventListener('input', () => {
 });
 document.querySelectorAll('[data-layer]').forEach(box => box.addEventListener('change', () => view.set(box.dataset.layer, box.checked)));
 
-$('version').textContent = `Model Editor version ${VERSION}`;
 showModelChoices();
 init();

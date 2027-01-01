@@ -136,7 +136,6 @@ const OMTSceneScript = (() => {
   const SIZES = { first: 1, cinematics: 1, debug: 1, zero: 1, 0: 1, options: 3 };
 
   function split(text, game) {
-    if (game === 'scn3') return OMTSceneBFBBCommands.split(text);
     const words = text.trim().split(/\s+/).filter(Boolean), parts = [];
     let any = false;
     for (let i = 0; i < words.length;) {
@@ -215,7 +214,7 @@ const OMTSceneScript = (() => {
   const options = (kind, scene, room) => choices(kind, scene, room).map(value => Object.assign(document.createElement('option'), { value, label: kind === 'dialogue' || kind === 'comment' ? `${value} ${OMTSceneText.quote(kind, value, room, 60)}` : value }));
 
   function open(mode, text, scene, room) {
-    const { game } = scene, list = game === 'scn3' ? OMTSceneBFBBCommands[mode === 'event' ? 'actions' : 'conditions'] : (mode === 'event' ? ACTIONS : CONDITIONS)[game], adding = mode === 'condition' && Boolean(text.trim());
+    const { game } = scene, list = game === 'scn3' ? OMTSceneBFBBCommands[mode === 'event' ? 'actions' : 'conditions'] : (mode === 'event' ? ACTIONS : CONDITIONS)[game], adding = mode === 'condition' && game !== 'scn3' && Boolean(text.trim());
     const $ = id => document.getElementById(id), dialog = $('stepDialog'), select = $('stepList'), args = $('stepArgs');
     const make = (tag, props) => Object.assign(document.createElement(tag), props);
     let inputs = [];
@@ -264,8 +263,8 @@ const OMTSceneScript = (() => {
       select.selectedIndex = 0;
       showItem();
     };
-    $('stepTitle').textContent = mode === 'event' ? 'Choose an action' : 'Add a condition';
-    $('stepAdd').textContent = mode === 'event' ? 'Use this action' : 'Add';
+    $('stepTitle').textContent = mode === 'event' ? 'Choose an action' : game === 'scn3' ? 'Choose a condition' : 'Add a condition';
+    $('stepAdd').textContent = mode === 'event' ? 'Use this action' : game === 'scn3' ? 'Use this condition' : 'Add';
     $('stepLogic').hidden = mode === 'event';
     $('stepNot').checked = false;
     $('stepJoin').value = / or /i.test(text) ? 'or' : 'and';

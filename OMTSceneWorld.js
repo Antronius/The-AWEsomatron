@@ -17,7 +17,7 @@ const OMTSceneWorld = (() => {
     await Promise.all(found.sound.map(async item => {
       try {
         const index = await OMTSceneImages.readIndex(item.handle), music = /(^|\/)music\//i.test(item.path);
-        index.entries.filter(({ type, name }) => type === 'Wave' && name).forEach(entry => sounds.set(`${music ? 'music' : 'sound'} ${entry.name.toLowerCase()}`, { index, entry, music }));
+        index.entries.filter(({ type, name }) => type === 'Wave' && name).forEach(entry => sounds.set(`${music ? 'music' : 'sound'} ${entry.name.toLowerCase()}`, { index, entry, music, path: item.path }));
       } catch {
         return;
       }
@@ -31,7 +31,8 @@ const OMTSceneWorld = (() => {
       }
     }));
     await OMTSceneText.setFiles(found.dialogue, read);
-    for (const item of found.scene) await learn(item.path, read, item.handle);
+    const facts = await Promise.all(found.scene.map(({ path, handle }) => factsIn(path, read, handle)));
+    found.scene.forEach(({ path }, i) => remember(path, facts[i]));
   }
 
   const used = ({ x, y, z, heading }) => Boolean(x || y || z || heading);
@@ -45,9 +46,11 @@ const OMTSceneWorld = (() => {
     };
   }
 
+  const factsIn = (path, read, handle) => read(handle).then(bytes => factsOf(OMTSceneFormat.parse(bytes, path))).catch(() => ({ points: null, leads: [] }));
+  const remember = (path, facts) => rooms.set(`${OMTSceneFormat.gameOf(path)} ${fileName(path).toLowerCase()}`, { name: fileName(path), ...facts });
+
   async function learn(path, read, handle) {
-    const facts = await read(handle).then(bytes => factsOf(OMTSceneFormat.parse(bytes, path))).catch(() => ({ points: null, leads: [] }));
-    rooms.set(`${OMTSceneFormat.gameOf(path)} ${fileName(path).toLowerCase()}`, { name: fileName(path), ...facts });
+    remember(path, await factsIn(path, read, handle));
   }
 
   function room(game, name) {
@@ -55,11 +58,17 @@ const OMTSceneWorld = (() => {
     return now?.scene.game === game && now.name.toLowerCase() === name.toLowerCase() ? { ...known, ...factsOf(now.scene) } : known;
   }
 
-  function scriptLines(name, game, place) {
+  function scriptKey(name, game, place) {
     const file = name.toLowerCase(), chapter = place.match(/^c(\d)/i)?.[1];
     const places = game === 'scn3' ? [`${file}.sb3`, `${file}.txt`] : game === 'scn' ? [`c${chapter}/${file}.sb2`, `c${chapter}/${file}.txt`, `${file}.txt`] : [`${file}.sd2`, `${file}.txt`];
-    const path = places.map(end => [...scripts.keys()].find(key => key.endsWith(`/scripts/${end}`))).find(Boolean);
-    return path ? scripts.get(path) : [];
+    return places.map(end => [...scripts.keys()].find(key => key.endsWith(`/scripts/${end}`))).find(Boolean) ?? null;
+  }
+
+  const scriptLines = (name, game, place) => scripts.get(scriptKey(name, game, place)) ?? [];
+
+  function scriptPath(name, game, place) {
+    const key = scriptKey(name, game, place);
+    return key && (lists.script.find(({ path }) => `/${path.toLowerCase()}` === key)?.path ?? null);
   }
 
   function scriptExits(name, game, place, seen = new Set()) {
@@ -96,6 +105,8 @@ const OMTSceneWorld = (() => {
       case 'movie': return unique((lists.movie ?? []).map(({ path }) => fileName(path)));
       case 'script': return unique((lists.script ?? []).filter(({ path }) => extension.test(path)).map(({ path }) => fileName(path)));
       case 'sound': return unique([...sounds.values()].filter(({ music }) => !music).map(({ entry }) => entry.name));
+      // Background sounds are stored with the music.
+      case 'background': return unique([...sounds.values()].map(({ entry }) => entry.name));
       case 'music': return unique([...sounds.values()].filter(({ music }) => music).map(({ entry }) => entry.name));
       case 'scene': return unique([...rooms].filter(([key]) => key.startsWith(`${game} `)).map(([, { name }]) => name));
       default: return [];
@@ -114,10 +125,20 @@ const OMTSceneWorld = (() => {
   const has = (kind, name, game) => list(kind, game).some(value => value.toLowerCase() === name.toLowerCase());
   const scriptFile = name => (lists.script ?? []).find(({ path }) => /\.sb3$/i.test(path) && fileName(path).toLowerCase() === name.toLowerCase()) ?? null;
 
+  function soundOf(kind, name) {
+    const key = name.toLowerCase();
+    return kind === 'background' ? sounds.get(`music ${key}`) ?? sounds.get(`sound ${key}`) : sounds.get(`${kind} ${key}`);
+  }
+  // The OMT file with a sound, and the name of the sound in it.
+  function soundPlace(kind, name) {
+    const found = soundOf(kind, name);
+    return found ? { path: found.path, entry: found.entry.name } : null;
+  }
+
   async function soundBytes(kind, name) {
-    const found = sounds.get(`${kind} ${name.toLowerCase()}`);
+    const found = soundOf(kind, name);
     return found ? OMTSceneImages.readEntry(found.index, found.entry) : null;
   }
 
-  return { kindOf, fileName, setFiles, learn, exits, arrivals, scriptLines, scriptFile, scriptExits, watch: now => { live = now; }, doubles, list, has, soundBytes, used, room };
+  return { kindOf, fileName, setFiles, learn, exits, arrivals, scriptLines, scriptPath, scriptFile, scriptExits, watch: now => { live = now; }, doubles, list, has, soundBytes, soundPlace, used, room };
 })();

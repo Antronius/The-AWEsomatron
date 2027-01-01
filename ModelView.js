@@ -36,7 +36,7 @@ const ModelView = (() => {
     const spot = Object.fromEntries(['view', 'image', 'colour', 'painted', 'lit', 'alphaMode', 'cutoff', 'opacity', 'light'].map(name => [name, gl.getUniformLocation(program, name)])), place = Object.fromEntries(['place', 'normal', 'uv'].map(name => [name, gl.getAttribLocation(program, name)]));
     const lines = gl.createBuffer(), options = { textures: true, wires: false, bones: false, floor: true, helpers: false, backs: false, ground: 'black' }, camera = { yaw: 0.5, pitch: 0.15, distance: 200, target: [0, 0, 60] };
     let swap = null, looks = new Map(), swaps = new Map();
-    let model = null, parts = [], pictures = [], alphaKinds = new WeakMap(), rest = [], current = [], size = 100, waiting = false, path = [], own = 100;
+    let model = null, parts = [], pictures = [], alphaKinds = new WeakMap(), rest = [], current = [], size = 100, waiting = false, path = [], own = 100, lens = null, mark = null;
 
     const buffer = (type, data, use = gl.STATIC_DRAW) => {
       const made = gl.createBuffer();
@@ -75,6 +75,69 @@ const ModelView = (() => {
       if (!texture && !swap) return;
       if (texture && !swaps.has(texture)) swaps.set(texture, pictureOf(texture));
       swap = texture ? { picture: swaps.get(texture), kind: alphaKinds.get(texture) ?? 0, only, first } : null;
+      draw();
+    }
+
+    // Shows where a part ({ part, group }) or a bone ({ bone }) is. Nothing is marked without one.
+    function setMark(next) {
+      mark = next;
+      draw();
+    }
+
+    function drawMark() {
+      const part = parts[mark?.part], group = part?.mesh.groups[mark.group];
+      gl.disable(gl.DEPTH_TEST);
+      if (group) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, part.places);
+        gl.enableVertexAttribArray(place.place);
+        gl.vertexAttribPointer(place.place, 3, gl.FLOAT, false, 0, 0);
+        gl.uniform1i(spot.painted, 0);
+        gl.uniform1i(spot.lit, 0);
+        gl.uniform1i(spot.alphaMode, 0);
+        gl.uniform1f(spot.opacity, 1);
+        gl.uniform4f(spot.colour, 1, 0.85, 0.2, 1);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, part.edges);
+        gl.drawElements(gl.LINES, group.count * 2, gl.UNSIGNED_INT, group.start * 8);
+      } else if (current[mark?.bone]) {
+        const at = current[mark.bone].slice(12, 15), reach = own * 0.04;
+        drawLines([0, 1, 2].flatMap(k => [-reach, reach].flatMap(by => at.map((value, i) => i === k ? value + by : value))), [1, 0.3, 0.3]);
+        drawLines(model.bones.flatMap(({ parent }, i) => parent === mark.bone ? [...at, ...current[i].slice(12, 15)] : []), [1, 0.85, 0.2]);
+      }
+    }
+
+    // The part under a place in the picture, given in CSS pixels from its top left corner.
+    function pick(x, y) {
+      if (!lens || !model) return null;
+      const px = x / canvas.clientWidth * 2 - 1, py = 1 - y / canvas.clientHeight * 2;
+      let best = null;
+      for (const [index, part] of parts.entries()) {
+        if (!part.drawn && !options.helpers) continue;
+        const { moved, mesh } = part, spots = new Float32Array(moved.length);
+        for (let i = 0; i < moved.length; i += 3) {
+          const [a, b, c] = [moved[i], moved[i + 1], moved[i + 2]], w = lens[3] * a + lens[7] * b + lens[11] * c + lens[15];
+          spots[i] = (lens[0] * a + lens[4] * b + lens[8] * c + lens[12]) / w;
+          spots[i + 1] = (lens[1] * a + lens[5] * b + lens[9] * c + lens[13]) / w;
+          spots[i + 2] = w > 0 ? (lens[2] * a + lens[6] * b + lens[10] * c + lens[14]) / w : NaN;
+        }
+        for (const [k, { start, count }] of mesh.groups.entries()) {
+          if (looks.get(`${index} ${k}`)?.mode === 'hidden') continue;
+          for (let i = start; i < start + count; i += 3) {
+            const [a, b, c] = [mesh.indices[i] * 3, mesh.indices[i + 1] * 3, mesh.indices[i + 2] * 3];
+            const area = (spots[b] - spots[a]) * (spots[c + 1] - spots[a + 1]) - (spots[c] - spots[a]) * (spots[b + 1] - spots[a + 1]);
+            if (!area || area < 0 && !options.backs && !mesh.both) continue;
+            const v = ((px - spots[a]) * (spots[c + 1] - spots[a + 1]) - (spots[c] - spots[a]) * (py - spots[a + 1])) / area;
+            const w = ((spots[b] - spots[a]) * (py - spots[a + 1]) - (px - spots[a]) * (spots[b + 1] - spots[a + 1])) / area;
+            if (v < 0 || w < 0 || v + w > 1) continue;
+            const depth = spots[a + 2] * (1 - v - w) + spots[b + 2] * v + spots[c + 2] * w;
+            if (depth >= -1 && (!best || depth < best.depth)) best = { part: index, group: k, depth, name: mesh.name };
+          }
+        }
+      }
+      return best;
+    }
+
+    function look(yaw, pitch) {
+      Object.assign(camera, { yaw, pitch });
       draw();
     }
 
@@ -217,10 +280,12 @@ const ModelView = (() => {
     }
 
     function snap() {
-      const before = { ...options };
+      const before = { ...options }, marked = mark;
+      mark = null;
       Object.assign(options, { floor: false, bones: false });
       paint(0);
       Object.assign(options, before);
+      mark = marked;
       return new Promise(resolve => canvas.toBlob(resolve, 'image/png')).finally(draw);
     }
 
@@ -233,8 +298,9 @@ const ModelView = (() => {
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       if (!model) return;
       const { back, right, up, from } = eye(), near = Math.max(0.01, camera.distance / 200), far = camera.distance + size * 20, zoom = 1 / Math.tan(0.35), look = [right[0], up[0], back[0], 0, right[1], up[1], back[1], 0, right[2], up[2], back[2], 0, -dot(right, from), -dot(up, from), -dot(back, from), 1];
-      const lens = [zoom * high / wide, 0, 0, 0, 0, zoom, 0, 0, 0, 0, (far + near) / (near - far), -1, 0, 0, 2 * far * near / (near - far), 0];
-      gl.uniformMatrix4fv(spot.view, false, multiply4(lens, look));
+      const glass = [zoom * high / wide, 0, 0, 0, 0, zoom, 0, 0, 0, 0, (far + near) / (near - far), -1, 0, 0, 2 * far * near / (near - far), 0];
+      lens = multiply4(glass, look);
+      gl.uniformMatrix4fv(spot.view, false, lens);
       gl.uniform3f(spot.light, ...unit(back.map((value, k) => value + up[k] * 0.4 + right[k] * 0.3)));
       gl.enable(gl.DEPTH_TEST);
       if (options.floor) {
@@ -318,6 +384,7 @@ const ModelView = (() => {
         drawLines(model.bones.flatMap(({ parent }, i) => parent >= 0 ? [...places[parent], ...places[i]] : []), [1, 0.78, 0.39]);
         drawLines(places.flat(), [1, 1, 1], gl.POINTS);
       }
+      if (mark) drawMark();
     }
 
     function multiply4(a, b) {
@@ -364,8 +431,8 @@ const ModelView = (() => {
       event.preventDefault();
     });
     new ResizeObserver(draw).observe(canvas);
-    return { show, follow, wink, setLooks, face, pose, focus, draw, snap, set: (name, value) => { options[name] = value; draw(); }, camera, places: () => current.map(matrix => point(matrix, [0, 0, 0])) };
+    return { show, follow, wink, setLooks, setMark, pick, look, face, pose, focus, draw, paint, snap, set: (name, value) => { options[name] = value; draw(); }, camera, places: () => current.map(matrix => point(matrix, [0, 0, 0])) };
   }
 
-  return { version: 50, create, alphaModeFor };
+  return { version: 56, create, alphaModeFor };
 })();

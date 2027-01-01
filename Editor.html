@@ -1,60 +1,104 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
+<meta charset="utf-8">
 <title>The AWEsomatron</title>
-<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="Styles.css">
 </head>
 <body>
 <h1>The AWEsomatron</h1>
 <div class="john">
-  <div class="box" id="folderBtn">
+  <div class="box wide" id="folderBtn">
     <p>Choose a mod folder</p>
   </div>
-  <div class="box">
+  <div class="box soon">
     <p>Documentation</p>
   </div>
-  <div class="box" id="sceneBtn">
+  <a class="box" id="sceneBtn" href="SceneEditor.html">
     <p>Scene Editor</p>
-  </div>
-  <div class="box" id="dialogueBtn">
+  </a>
+  <a class="box" id="dialogueBtn" href="DialogueEditor.html">
     <p>Dialogue Editor</p>
-  </div>
-  <div class="box" id="graphicBtn">
+  </a>
+  <a class="box" id="graphicBtn" href="GraphicEditor.html">
     <p>Graphic Editor</p>
-  </div>
-  <div class="box" id="audioBtn">
+  </a>
+  <a class="box" id="audioBtn" href="AudioEditor.html">
     <p>Audio Editor</p>
-  </div>
-  <div class="box" id="scriptBtn">
+  </a>
+  <a class="box" id="scriptBtn" href="ScriptEditor.html">
     <p>Script Editor</p>
-  </div>
-  <div class="box" id="OMTsceneBtn">
+  </a>
+  <a class="box" id="OMTsceneBtn" href="OMTSceneEditor.html">
     <p>Scene Editor (Pre September 2004)</p>
-  </div>
-  <div class="box" id="videoBtn">
+  </a>
+  <div class="box soon">
     <p>Video Editor</p>
   </div>
-  <div class="box" id="modelBtn">
+  <a class="box" id="modelBtn" href="ModelEditor.html">
     <p>Model Editor</p>
-  </div>
-  <div class="box">
+  </a>
+  <a class="box" id="fontBtn" href="FontEditor.html">
     <p>Font Editor</p>
-  </div>
-  <div class="box">
-    <p>Misc Editor</p>
-  </div>
+  </a>
+  <a class="box" id="speakerBtn" href="SpeakerEditor.html">
+    <p>Speaker Editor</p>
+  </a>
+  <a class="box" id="levelBtn" href="LevelEditor.html">
+    <p>Level Editor</p>
+  </a>
+  <a class="box" id="definitionBtn" href="DefinitionEditor.html">
+    <p>Definition Editor</p>
+  </a>
+  <a class="box" id="opkBtn" href="OPKEditor.html">
+    <p>OPK Editor</p>
+  </a>
+  <a class="box" id="infoBtn" href="InfoEditor.html">
+    <p>Info Editor</p>
+  </a>
+  <a class="box" id="packerBtn" href="ModPacker.html">
+    <p>Mod Packer</p>
+  </a>
+  <a class="box" id="installerBtn" href="ModInstaller.html">
+    <p>Mod Installer</p>
+  </a>
+</div>
+<p id="folderName"></p>
+<p id="status" role="status"></p>
+<div id="recent" hidden>
+  <p>Opened last</p>
+  <div id="recentList"></div>
 </div>
 
 <script src="GameFolder.js"></script>
 <script>
 const box = document.getElementById('folderBtn');
 const label = box.querySelector('p');
+const status = text => { document.getElementById('status').textContent = text; };
 let gameDir = null;
 let savedHandle = null;
 
 function showConnected() {
   label.textContent = `Change the mod folder`;
+  document.getElementById('folderName').textContent = `Mod folder: ${gameDir.name}`;
+  showRecent();
 }
+
+function showRecent() {
+  const list = GameFolder.recent().slice(0, 8);
+  document.getElementById('recent').hidden = !list.length;
+  document.getElementById('recentList').replaceChildren(...list.map(({ page, path }) => {
+    const link = document.createElement('a'), editor = document.createElement('small');
+    link.href = page + GameFolder.linkTo(path);
+    link.title = path;
+    editor.textContent = ` ${document.querySelector(`a[href="${CSS.escape(page)}"]`)?.textContent.trim() ?? page}`;
+    link.append(path.split('/').pop(), editor);
+    return link;
+  }));
+}
+
+// Going back to this page can show it as it was before.
+window.addEventListener('pageshow', event => { if (event.persisted) showRecent(); });
 
 async function init() {
   const { handle, granted } = await GameFolder.get();
@@ -65,10 +109,13 @@ async function init() {
     showConnected();
   } else {
     label.textContent = `Reconnect to "${handle.name}"`;
+    showRecent();
   }
 }
 
 box.addEventListener('click', async () => {
+  if (!window.showDirectoryPicker) return status('This browser cannot open folders. Use Chrome, Edge or another browser based on Chromium.');
+  status('');
   try {
     if (savedHandle && !gameDir) {
       if (await GameFolder.reconnect(savedHandle)) {
@@ -82,19 +129,35 @@ box.addEventListener('click', async () => {
     savedHandle = gameDir;
     showConnected();
   } catch (err) {
-    if (err.name !== 'AbortError') console.error(err);
+    if (err.name === 'AbortError') return;
+    console.error(err);
+    // The saved folder may have been moved or deleted, so let the next click choose a new one.
+    savedHandle = null;
+    label.textContent = 'Choose a mod folder';
+    status(`The folder could not be opened: ${err.message}`);
   }
 });
 
-document.getElementById('sceneBtn').onclick = () => location.href = 'SceneEditor.html';
-document.getElementById('dialogueBtn').onclick = () => location.href = 'DialogueEditor.html';
-document.getElementById('scriptBtn').onclick = () => location.href = 'ScriptEditor.html';
-document.getElementById('graphicBtn').onclick = () => location.href = 'GraphicEditor.html';
-document.getElementById('audioBtn').onclick = () => location.href = 'AudioEditor.html';
-document.getElementById('modelBtn').onclick = () => location.href = 'ModelEditor.html';
-document.getElementById('OMTsceneBtn').onclick = () => location.href = 'OMTSceneEditor.html';
 
-init();
+document.querySelectorAll('.box').forEach(button => {
+  if (button.matches('a')) return;
+  if (button.classList.contains('soon')) {
+    button.title = 'Not made yet';
+    return;
+  }
+  button.tabIndex = 0;
+  button.setAttribute('role', 'button');
+  button.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    button.click();
+  });
+});
+
+init().catch(err => {
+  console.error(err);
+  status(`The saved folder could not be read: ${err.message}`);
+});
 </script>
 </body>
 </html>

@@ -207,6 +207,7 @@ const ModelImage = (() => {
   }
 
   const pictureId = data => viewOf(data).getUint32(46);
+  const isLinked = data => data.length >= 50 && text(data.subarray(42, 46)) === 'Canv';
 
   function texturesOf(groups) {
     const list = type => groups.find(group => group.type === type)?.entries ?? [];
@@ -230,6 +231,7 @@ const ModelImage = (() => {
     return (groups.find(({ type }) => type === '3DMa')?.entries ?? []).map(({ name }) => name).filter(name => !known.has(name));
   };
 
+  // A picture that shares its canvas with other names gets one of its own, so that only it changes. "exact" pictures are new when only the capitals are different, and "like" is the picture whose material a new one copies.
   function buildOMT(textures, old) {
     const groups = old ? readOMT(old) : [], known = texturesOf(groups), group = type => {
       if (!groups.some(item => item.type === type)) groups.push({ type, entries: [] });
@@ -237,22 +239,49 @@ const ModelImage = (() => {
     }, freeId = list => list.reduce((most, entry) => Math.max(most, entry.id + 1), 0);
     let added = !old;
     for (const texture of textures) {
-      const name = stem(texture.name), found = known.find(item => item.name.toLowerCase() === name.toLowerCase()), data = writeCanvas({ width: texture.width, height: texture.height, data: texture.read() });
-      if (found) {
+      const name = stem(texture.name), found = known.find(item => item.name === name) ?? (texture.exact ? null : known.find(item => item.name.toLowerCase() === name.toLowerCase())), data = writeCanvas({ width: texture.width, height: texture.height, data: texture.read() });
+      const shared = found && known.some(item => item !== found && item.canvas === found.canvas), look = found && group('3DMa').find(entry => entry.name === found.name && isLinked(entry.data));
+      if (found && !(shared && look)) {
         found.canvas.data = data;
         continue;
       }
       const canvases = group('Canv'), looks = group('3DMa'), id = freeId(canvases);
       canvases.push({ id, name, offset: 1e12 + id, data });
-      looks.push({ id: freeId(looks), name, offset: 1e9 + id, data: Uint8Array.from([...LOOK, ...be(id, 4), 0, 3]) });
+      if (look) {
+        look.data = look.data.slice();
+        look.data.set(be(id, 4), 46);
+        found.canvas = canvases.at(-1);
+      } else {
+        const like = texture.like && looks.find(entry => entry.name === texture.like && isLinked(entry.data)), made = like ? like.data.slice() : Uint8Array.from([...LOOK, ...be(id, 4), 0, 3]);
+        made.set(be(id, 4), 46);
+        looks.push({ id: freeId(looks), name, offset: 1e9 + id, data: made });
+      }
       added = true;
     }
-    if (added) {
-      const [first] = group('mCTy'), data = registry(groups, first ? flagsIn(first.data) : new Map());
-      if (first) first.data = data;
-      else group('mCTy').push({ id: 0xfffff752, name: '', offset: 0, data });
-    }
+    if (added) register(groups);
     return writeOMT(groups);
+  }
+
+  function register(groups) {
+    if (!groups.some(({ type }) => type === 'mCTy')) groups.push({ type: 'mCTy', entries: [] });
+    const { entries } = groups.find(({ type }) => type === 'mCTy'), [first] = entries, data = registry(groups, first ? flagsIn(first.data) : new Map());
+    if (first) first.data = data;
+    else entries.push({ id: 0xfffff752, name: '', offset: 0, data });
+  }
+
+  // The file without a picture. Its canvas stays when another name uses it too.
+  function withoutPicture(old, name) {
+    const groups = readOMT(old), known = texturesOf(groups), gone = known.find(item => item.name === name);
+    if (!gone) throw new Error(`There is no picture called ${name} in the file.`);
+    const drop = (type, test) => {
+      const group = groups.find(item => item.type === type);
+      group.entries = group.entries.filter(entry => !test(entry));
+    };
+    drop('3DMa', entry => entry.name === name);
+    if (!known.some(item => item.name !== name && item.canvas === gone.canvas)) drop('Canv', entry => entry === gone.canvas);
+    const kept = groups.filter(({ entries }) => entries.length);
+    register(kept);
+    return writeOMT(kept);
   }
 
   function resize({ width, height, data }, wide, high) {
@@ -268,5 +297,5 @@ const ModelImage = (() => {
     return { width: wide, height: high, data: out };
   }
 
-  return { version: 50, stem, decode, decodeTGA, toPNG, readCanvas, writeCanvas, readOMT, writeOMT, texturesOf, materialsOf, plainOf, buildOMT, resize };
+  return { version: 56, stem, decode, decodeTGA, toPNG, readCanvas, writeCanvas, readOMT, writeOMT, texturesOf, materialsOf, plainOf, buildOMT, withoutPicture, resize };
 })();

@@ -129,5 +129,5 @@ const ModelMath = (() => {
 
   const worlds = (bones, animation, time) => layered(bones, animation ? [{ animation, time }] : []);
 
-  return { version: 50, NONE, MATRIX, multiply, invert, point, direction, length, unit, cross, dot, turn, matrixOf, rotationOf, split, still, straight, sample, poseOf, layered, worlds };
+  return { version: 56, NONE, MATRIX, multiply, invert, point, direction, length, unit, cross, dot, turn, matrixOf, rotationOf, split, still, straight, sample, poseOf, layered, worlds };
 })();

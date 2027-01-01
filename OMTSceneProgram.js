@@ -46,7 +46,9 @@ const OMTSceneProgram = (() => {
 
   function read(bytes) {
     if (!isKnown(bytes)) throw new Error(UNKNOWN);
-    return valuesFrom(places => valueAt(bytes, places));
+    const values = valuesFrom(places => valueAt(bytes, places));
+    values.recipes.push(...CombineProgram.read(bytes).map(({ items, result, text }) => ({ items, result, title: text, other: null, added: true })));
+    return values;
   }
 
   const pairsOf = recipe => [recipe.items, ...recipe.other ? [recipe.other] : []];
@@ -56,6 +58,7 @@ const OMTSceneProgram = (() => {
     if (names.some(name => name.length > NAME)) return `Item names can have up to ${NAME} characters.`;
     if (names.some(name => /[^\w-]/.test(name))) return 'Item names can only have letters, numbers, "-" and "_".';
     if (recipe.title.length > NAME || /[^\x20-\x7e]/.test(recipe.title)) return `The name the player sees can have up to ${NAME} characters, without special letters.`;
+    if (recipe.added && !recipe.items.every(Boolean)) return 'Fill in both items, or remove the combination.';
     if (pairs.some(([a, b]) => Boolean(a) !== Boolean(b))) return 'Fill in both items, or leave both empty to turn the combination off.';
     if (pairs.some(([a]) => a) && !recipe.result) return 'Fill in the new item.';
     return '';
@@ -70,7 +73,7 @@ const OMTSceneProgram = (() => {
   }
 
   function clash(recipes, index) {
-    const all = recipes.flatMap((recipe, i) => pairsOf(recipe).map((pair, n) => ({ i, turn: RECIPES[i].turns[n], key: pair.map(name => name.toLowerCase()).sort().join(' '), used: Boolean(pair[0]) }))).filter(({ used }) => used);
+    const all = recipes.flatMap((recipe, i) => pairsOf(recipe).map((pair, n) => ({ i, turn: RECIPES[i]?.turns[n] ?? 100 + i, key: pair.map(name => name.toLowerCase()).sort().join(' '), used: Boolean(pair[0]) }))).filter(({ used }) => used);
     const lost = all.filter(({ i }) => i === index).map(pair => all.find(other => other.i !== index && other.key === pair.key && other.turn < pair.turn)).find(Boolean);
     return lost ? lost.i : -1;
   }
@@ -105,7 +108,7 @@ const OMTSceneProgram = (() => {
     put(WRONG.places, values.wrong);
     put(START.places, values.start);
     if (placed.size) [...MARK].forEach((letter, i) => { room[i] = letter.charCodeAt(0); });
-    return bytes;
+    return CombineProgram.write(bytes, 'scn', values.recipes.filter(({ added }) => added).map(({ items, result, title }) => ({ items, result, text: title || result })));
   }
 
   const ORIGINALS = [

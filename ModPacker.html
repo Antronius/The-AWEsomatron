@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Mod Packer</title>
+  <link rel="stylesheet" href="Styles.css">
+  <link rel="stylesheet" href="SceneEditorsBase.css">
+  <link rel="stylesheet" href="SceneEditorsShared.css">
+  <link rel="stylesheet" href="ModPages.css">
+</head>
+<body>
+  <h1>Mod Packer</h1>
+  <a href="Editor.html">Back to the AWEsomatron</a>
+  <main class="mods">
+    <section>
+      <div class="panel" id="foldersBox" hidden>
+        <strong>Folders</strong>
+        <p id="modInfo"></p>
+        <div class="tools"><select id="games" aria-label="Game in the mod folder"></select></div>
+        <p id="originalInfo"></p>
+        <div class="tools">
+          <button type="button" id="original">Choose the original game</button>
+          <button type="button" id="compare">Compare again</button>
+        </div>
+      </div>
+      <div class="panel" id="aboutBox" hidden>
+        <strong>About the mod</strong>
+        <div id="about">
+          <div class="fields">
+            <label for="name">Name</label><input type="text" id="name" maxlength="80">
+            <label for="author">Made by</label><input type="text" id="author" maxlength="80">
+            <label for="version">Version</label><input type="text" id="version" maxlength="30" placeholder="1.0">
+            <label for="description">Description</label><textarea id="description" maxlength="4000"></textarea>
+            <span></span><div class="tools"><button type="button" id="older" title="Takes the name, maker, description, picture and version from a mod that you made before">Use the details of an older mod</button></div>
+          </div>
+          <input type="file" id="olderInput" accept=".awm,.zip" hidden aria-label="Older mod">
+          <div id="pictureBox">
+            <img id="picture" alt="Picture of the mod" hidden>
+            <div class="tools"><button type="button" id="choosePicture">Choose a picture</button><button type="button" id="noPicture" hidden>Remove</button></div>
+            <input type="file" id="pictureInput" accept="image/png,image/jpeg,image/webp,image/gif" hidden aria-label="Picture">
+          </div>
+        </div>
+      </div>
+      <div class="panel" id="changesBox" hidden>
+        <strong>What is in the mod</strong>
+        <p id="summary"></p>
+        <div class="tools">
+          <input type="search" id="search" placeholder="Search files" aria-label="Search files">
+          <button type="button" id="all">Choose all shown</button>
+          <button type="button" id="none">Choose none shown</button>
+        </div>
+        <div id="changes"></div>
+        <div id="notes"></div>
+        <div class="tools"><button type="button" id="save" class="main">Make the mod</button></div>
+      </div>
+    </section>
+  </main>
+  <p id="status" role="status"></p>
+
+  <script src="GameFolder.js"></script>
+  <script src="LevelFiles.js"></script>
+  <script src="InfoProgram.js"></script>
+  <script src="SpeakerProgram.js"></script>
+  <script src="CombineProgram.js"></script>
+  <script src="SceneCombine.js"></script>
+  <script src="OMTSceneProgram.js"></script>
+  <script src="ModFile.js"></script>
+  <script src="PictureFiles.js"></script>
+  <script src="ModOMT.js"></script>
+  <script src="ModProgram.js"></script>
+  <script src="ModInstall.js"></script>
+  <script src="ModPacker.js"></script>
+</body>
+</html>

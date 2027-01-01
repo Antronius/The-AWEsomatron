@@ -1,5 +1,5 @@
 const $ = id => document.getElementById(id);
-let folder = null, files = [], file = null, scene = null, current = null, dirty = false, selected = -1, imagesOn = false, busy = false, copied = null, opening = 0;
+let folder = null, files = [], file = null, scene = null, current = null, dirty = false, selected = -1, busy = false, copied = null, opening = 0;
 
 const remembered = () => {
   try {
@@ -14,7 +14,6 @@ const status = message => { $('status').textContent = message; };
 const isFixed = element => !element || OMTSceneFormat.HEADER.includes(element.tag);
 const canLeave = () => {
   if (dirty && !confirm('Discard your unsaved changes?')) return false;
-  if (dirty) dropDraft();
   return true;
 };
 let draftTimer = 0;
@@ -73,11 +72,12 @@ function replaceElements(elements) {
   current = elements[Math.min(index, elements.length - 1)];
   changed(true);
   rebuild();
-  if (imagesOn) loadImages(false);
+  loadImages(false);
 }
 
 function title() {
   $('filename').textContent = file ? `${file.path}${dirty ? ' (unsaved)' : ''}` : '';
+  GameFolder.opened(file?.path, dirty, Boolean(file?.handle));
 }
 
 function changed(renamed) {
@@ -87,14 +87,16 @@ function changed(renamed) {
   $('restore').hidden = true;
   draftTimer ||= setTimeout(keepDraft, 1000);
   if (renamed) listTags();
+  SceneGroup.note();
   OMTSceneView.refresh();
   OMTSceneHistory.touch();
 }
 
 const KEYS = [
-  ['Ctrl+S', 'Save'], ['Ctrl+F', 'Find in this scene or every scene'], ['Ctrl+Z, Ctrl+Y', 'Undo, redo'], ['Ctrl+C, Ctrl+V', 'Copy or paste the tag'], ['Ctrl+D', 'Duplicate the tag'],
+  ['Ctrl+S', 'Save'], ['Ctrl+F', 'Find in this scene or every scene'], ['Ctrl+Z, Ctrl+Y', 'Undo, redo'], ['Ctrl+C, Ctrl+V', 'Copy or paste the tag, also in another tab of the browser'], ['Ctrl+Shift+V', 'Paste only the settings of the copied tag'], ['Ctrl+D', 'Duplicate the tag'],
   ['Alt+Up, Alt+Down', 'Move the tag up or down in its list'], ['Alt+Left, Alt+Right', 'Browse tags of the selected type'], ['Arrow keys', 'Move the element in the viewport, faster with Shift'], ['Page Up, Page Down', 'Raise or lower a cube'], ['[ and ]', 'Turn a cube'],
-  ['F', 'Centre on the tag'], ['H', 'Hide or show the tag in the viewport'], ['Delete', 'Remove the tag'], ['Right mouse button', 'Look around in 3D, or slide the view with Shift'], ['Scroll', 'Zoom'], ['Esc', 'Stop picking a square']
+  ['Ctrl and click', 'Select one more tag, or take it out'], ['Ctrl and drag', 'Select with a box'], ['Ctrl+A', 'Select every tag that was found'],
+  ['F', 'Centre on the tag'], ['H', 'Hide or show the tag in the viewport'], ['Delete', 'Remove the tag'], ['Right mouse button', 'Look around in 3D, or slide the view with Shift'], ['Scroll', 'Zoom'], ['Esc', 'Stop picking a square, put back what you are dragging, or select only one tag']
 ];
 
 const sameTags = () => scene.elements.map((element, i) => i).filter(i => scene.elements[i].tag === current.tag);
@@ -109,57 +111,87 @@ function moveTag(step) {
   status(`Moved to place ${at + step + 1} of ${same.length}. At the same distance, the later one is in front.`);
 }
 
+// The model file of the selected tag, if it has one.
+const modelPath = () => current && !OMTSceneFormat.FLAT.includes(current.tag) && !['CAMR', 'LITE', 'PART'].includes(current.tag) ? SceneMeshes.pathOf(current.name) : null;
+
 function updateTools() {
+  $('openModel').hidden = !modelPath();
   const same = !isFixed(current) ? sameTags() : [], at = same.indexOf(scene?.elements.indexOf(current));
   $('moveUp').disabled = at < 1;
   $('moveDown').disabled = at < 0 || at === same.length - 1;
   $('hideTag').disabled = !current || !OMTSceneView.canHide(current);
-  $('hideTag').textContent = current && OMTSceneView.isHidden(current) ? 'Show the tag' : 'Hide the tag';
+  $('hideTag').textContent = `${current && SceneGroup.all().every(OMTSceneView.isHidden) ? 'Show' : 'Hide'} the tag${SceneGroup.isMany() ? 's' : ''}`;
   $('showTags').hidden = !scene?.elements.some(OMTSceneView.isHidden);
+  $('selectFound').disabled = !scene;
+  ArrangeTools.update();
 }
 
 function hideTag() {
-  OMTSceneView.hide(current);
+  const all = SceneGroup.all(), hidden = all.every(OMTSceneView.isHidden);
+  all.filter(element => OMTSceneView.isHidden(element) === hidden).forEach(OMTSceneView.hide);
   updateTools();
 }
 
+// True when the tag has every word of the search.
+function isFound(element) {
+  const words = $('tagFilter').value.toLowerCase().split(/\s+/).filter(Boolean), found = `${OMTSceneFields.TYPES[element.tag][0]} ${element.tag} ${OMTSceneFields.nameOf(element)} ${element.description ?? ''}`.toLowerCase();
+  return words.every(word => found.includes(word));
+}
+
+function selectFound() {
+  const type = $('tagTypeFilter').value, found = scene.elements.filter(element => (!type || element.tag === type) && isFound(element) && OMTSceneView.canJoin(element));
+  if (!found.length) return status('Nothing was found that can be selected together. Only tags with a place can be.');
+  const first = found.includes(current) ? current : found[0];
+  select(first, found.filter(element => element !== first));
+  status(`Selected ${found.length === 1 ? 'one tag' : `${found.length} tags`}`);
+}
+
+function countTags() {
+  SceneEditorsUI.count('tags', 'tagCount', scene?.elements.length ?? 0, 'tags');
+  if (SceneGroup.isMany()) $('tagCount').textContent += `, ${SceneGroup.all().length} selected`;
+}
+
 function listTags() {
-  const groups = new Map(), words = $('tagFilter').value.toLowerCase().split(/\s+/).filter(Boolean);
+  const groups = new Map();
   (scene?.elements ?? []).forEach((element, i) => {
-    const found = `${OMTSceneFields.TYPES[element.tag][0]} ${element.tag} ${OMTSceneFields.nameOf(element)} ${element.description ?? ''}`.toLowerCase();
-    if (element !== current && !words.every(word => found.includes(word))) return;
+    if (element !== current && !isFound(element)) return;
     if (!groups.has(element.tag)) groups.set(element.tag, []);
     groups.get(element.tag).push([element, i]);
   });
+  const numbers = SceneEditorsUI.numbers(scene?.elements ?? [], OMTSceneFields.nameOf);
   $('tags').replaceChildren(...Object.entries(OMTSceneFields.TYPES).filter(([tag]) => groups.has(tag)).map(([tag, [name]]) => {
     const group = document.createElement('optgroup');
     group.label = `${name} (${tag})`;
     groups.get(tag).forEach(([element, i]) => {
       const detail = OMTSceneFields.nameOf(element);
-      group.append(new Option(detail ? `${name}: ${detail}` : name, i));
+      group.append(new Option(`${name}${detail ? `: ${detail}` : ''}${numbers.get(element)}`, i));
     });
     return group;
   }));
   $('tags').value = scene ? scene.elements.indexOf(current) : '';
-  SceneEditorsUI.count('tags', 'tagCount', scene?.elements.length ?? 0, 'tags');
+  countTags();
 }
 
-function select(element) {
+// "more" are other tags that are selected together with this one.
+function select(element, more = []) {
   current = element;
+  SceneGroup.set(more);
   OMTSceneHistory.settle();
   OMTSceneView.pickSquare(null);
   if ($('tagFilter').value) listTags();
   $('tags').value = scene ? scene.elements.indexOf(element) : '';
+  countTags();
   rebuild();
   $('fields').scrollTop = 0;
 }
 
 function rebuild() {
   const top = $('fields').scrollTop;
-  $('fields').replaceChildren(...(scene ? OMTSceneFields.build(current) : []).filter(Boolean));
+  $('fields').replaceChildren(...(scene ? [SceneGroup.hint(), ...OMTSceneFields.build(current)] : []).filter(Boolean));
   $('fields').scrollTop = top;
   $('removeTag').disabled = $('copyOf').disabled = $('copyTag').disabled = isFixed(current);
   $('pasteTag').disabled = !scene || !copied;
+  $('pasteSettings').disabled = !current || !copied;
   updateTools();
   OMTSceneView.refresh();
   OMTSceneNavigator.sync();
@@ -168,29 +200,34 @@ function rebuild() {
 function render() {
   title();
   $('save').disabled = $('export').disabled = busy || !scene;
+  $('savePicture').disabled = !scene;
+  $('reloadScene').disabled = busy || !file?.handle;
   $('tags').disabled = $('newTag').disabled = $('tagFilter').disabled = $('loadImages').disabled = $('checkScene').disabled = !scene;
+  ChangesWindow.update();
   $('viewMode').disabled = !scene;
   $('saveCopy').disabled = busy || !scene || !folder;
   $('combine').hidden = scene?.game !== 'scn';
   updateHistory();
-  $('hint').textContent = scene ? 'Click to select, click again for what is behind it, and drag to move. Drag the red, green and blue handles to move a cube along one line, and the yellow one to turn it. Drag with the right mouse button to look around in 3D, hold Shift to slide the view, and scroll to zoom. The arrow keys take small steps, and [ and ] turn the cube.' : 'Choose a scene from the list.';
+  $('hint').textContent = scene ? 'Click to select, click again for what is behind it, and drag to move. Hold Ctrl to select more tags, or drag a box around them. Drag the red, green and blue handles to move a cube along one line, and the yellow one to turn it. Drag with the right mouse button to look around in 3D, hold Shift to slide the view, and scroll to zoom. The arrow keys take small steps, and [ and ] turn the cube.' : 'Choose a scene from the list.';
   listTags();
   rebuild();
 }
 
 function openScene(bytes, info) {
   const parsed = OMTSceneFormat.parse(bytes, info.path);
+  if (dirty) dropDraft();
   $('tagFilter').value = '';
   OMTSceneView.pickSquare(null);
   file = info;
   scene = parsed;
+  SceneGroup.set([]);
   current = scene.elements[0];
   dirty = false;
   OMTSceneHistory.reset(true);
   OMTSceneView.setView('game');
   render();
   $('fields').scrollTop = 0;
-  if (imagesOn) loadImages(false);
+  loadImages(false);
 }
 
 const readBytes = async handle => new Uint8Array(await (await handle.getFile()).arrayBuffer());
@@ -225,18 +262,24 @@ const openItem = item => openFile(files.findIndex(({ path }) => path === item.pa
 
 const sceneName = () => file ? OMTSceneWorld.fileName(file.path) : '';
 
+// Pictures load by themselves when a scene opens. Only then the message is added to the one that is already there.
+const addStatus = text => status(/^Opened/.test($('status').textContent) ? `${$('status').textContent.replace(/\.$/, '')}. ${text}` : text);
+
 async function loadImages(reload) {
   const target = scene;
-  imagesOn = true;
   $('loadImages').disabled = true;
-  status('Loading images...');
+  if (reload) status('Loading images...');
   try {
     const { missing, total } = await OMTSceneImages.load(scene, sceneName(), reload);
     if (scene !== target) return;
     const none = !OMTSceneImages.hasArt(sceneName());
-    status(none ? `No OMT with pictures was found for ${sceneName()}. The mod folder needs sceneart/${sceneName()}.omt.` : missing.length ? `Loaded ${total - missing.length} of ${total} images. Not found or unreadable: ${missing.join(', ')}` : `Loaded ${total} images`);
+    if (!reload) {
+      if (none) addStatus('No OMT with pictures was found for this scene.');
+      else if (missing.length) addStatus(`${missing.length} of ${total} pictures are not in the mod folder.`);
+    } else status(none ? `No OMT with pictures was found for ${sceneName()}. The mod folder needs sceneart/${sceneName()}.omt.` : missing.length ? `Loaded ${total - missing.length} of ${total} images. Not found or unreadable: ${missing.join(', ')}` : `Loaded ${total} images`);
   } catch (error) {
-    status(error.message);
+    if (reload) status(error.message);
+    else addStatus(error.message);
   } finally {
     $('loadImages').disabled = !scene;
     OMTSceneView.refresh();
@@ -269,11 +312,10 @@ async function listFiles() {
 }
 
 function showFiles() {
-  const words = $('fileFilter').value.toLowerCase().split(/\s+/), names = new Map();
-  files.forEach(({ handle: { name } }) => names.set(name.toLowerCase(), (names.get(name.toLowerCase()) ?? 0) + 1));
+  const search = $('fileFilter').value, names = GameFolder.labels(files);
   $('files').replaceChildren(...files.flatMap((item, i) => {
-    if (!words.every(word => item.path.toLowerCase().includes(word))) return [];
-    const option = new Option(item.handle.name, i);
+    if (!GameFolder.matches(item.path, search)) return [];
+    const option = new Option(names[i], i);
     option.title = item.path;
     return [option];
   }));
@@ -287,7 +329,7 @@ async function refreshFiles() {
   try {
     await listFiles();
     if (scene) rebuild();
-    if (scene && imagesOn) await loadImages(true);
+    if (scene) await loadImages(true);
     status(`${files.length} scenes found. The file lists are up to date.`);
   } catch (error) {
     status(error.message);
@@ -345,7 +387,7 @@ async function duplicate() {
     if (!await saveFile()) return;
     const from = OMTSceneWorld.fileName(source.path), to = sceneName(), copied = await copyArt(from, to);
     if (copied) await listFiles();
-    if (copied && imagesOn) await loadImages(true);
+    if (copied) await loadImages(true);
     status(`Saved ${file.path}. ${copied ? 'Its pictures were copied too. ' : OMTSceneImages.ownArt(to) ? '' : `It has no background until there is a sceneart/${to}.omt. `}${scene.game === 'stoo' && OMTSceneGames.gameOf(from)?.code !== OMTSceneGames.gameOf(to)?.code ? `The minigame is not the same as in ${from}, because the game chooses it by the name of the scene. ` : ''}${scene.game === 'scn' && OMTSceneRooms.about(from).length ? `The copy does not have what is built into the game for ${from}. ` : ''}Open it from another scene with: ${scene.game === 'scn' ? '' : 'scene '}${to}`);
   } catch (error) {
     status(error.message);
@@ -470,12 +512,15 @@ function exportFile() {
   }
 }
 
+async function savePicture() {
+  const blob = await OMTSceneView.picture(), name = file.path.split('/').pop().replace(/[^.]+$/, 'png');
+  download(blob, name);
+  status(`Exported ${name}`);
+}
+
 function addTag(tag) {
   $('tagDialog').close();
   const element = OMTSceneFormat.insert(scene, OMTSceneFormat.create(tag, scene.game));
-  if (scene.game === 'scn3' && OMTSceneBFBB.objects.has(tag)) {
-    Object.assign(element, { scale: 1, viewW: 80, viewH: 100, distance: 550 });
-  }
   const floor = scene.elements.find(other => other.tag === 'GRID' && other !== element), player = scene.elements.find(other => other.tag === 'CHAR' && other.player && other !== element);
   if (['CHAR', 'ITEM', 'TRIG'].includes(tag) && (player || floor)) Object.assign(element, { x: (player ?? floor).x + (player ? 120 : 0), y: (player ?? floor).y, z: (player ?? floor).z });
   current = element;
@@ -498,7 +543,17 @@ function showTagTypes() {
   $('tagDialog').showModal();
 }
 
+function removeTags() {
+  const gone = new Set(SceneGroup.all()), index = scene.elements.indexOf(current), names = [...gone].filter(element => OMTSceneFields.needed(element)).map(({ name }) => `"${name}"`);
+  scene.elements = scene.elements.filter(element => !gone.has(element));
+  current = scene.elements[Math.min(index, scene.elements.length - 1)];
+  changed(true);
+  select(current);
+  status(`Removed ${gone.size} tags. ${names.length ? `The code in the EXE looks for ${names.join(', ')} in this scene. ` : ''}Use Undo to bring them back.`);
+}
+
 function removeTag() {
+  if (SceneGroup.isMany()) return removeTags();
   const index = scene.elements.indexOf(current), needed = OMTSceneFields.needed(current), { name } = current;
   scene.elements.splice(index, 1);
   current = scene.elements[Math.min(index, scene.elements.length - 1)];
@@ -514,15 +569,17 @@ function updateHistory() {
 
 function restore(elements, element, unsaved) {
   OMTSceneView.keepHidden(scene.elements, elements);
+  SceneGroup.follow(scene.elements, elements);
   scene.elements = elements;
   current = element;
+  SceneGroup.note();
   dirty = unsaved;
   if (dirty) draftTimer ||= setTimeout(keepDraft, 1000);
   else dropDraft();
   title();
   listTags();
   rebuild();
-  if (imagesOn) loadImages(false);
+  loadImages(false);
 }
 
 function travel(direction) {
@@ -532,6 +589,10 @@ function travel(direction) {
 }
 
 function duplicateTag() {
+  if (SceneGroup.isMany()) {
+    const made = copyTags(1, copy => OMTSceneView.shift(copy, { x: 20, y: OMTSceneView.isFlat(copy) ? 20 : 0 }));
+    return status(`Duplicated ${made.length} tags`);
+  }
   const element = structuredClone(current);
   scene.elements.splice(scene.elements.indexOf(current) + 1, 0, element);
   OMTSceneView.nudge(element, 20, OMTSceneFormat.FLAT.includes(element.tag) ? 20 : 0);
@@ -540,19 +601,56 @@ function duplicateTag() {
   status('Tag duplicated');
 }
 
+// Copies of every selected tag, each one after the tag it was made from. "place" moves a copy, and gets which one it is.
+function copyTags(count, place) {
+  const made = SceneGroup.all().map(element => {
+    const copies = Array.from({ length: count }, () => structuredClone(element));
+    scene.elements.splice(scene.elements.indexOf(element) + 1, 0, ...copies);
+    copies.forEach((copy, i) => place(copy, i + 1));
+    return copies;
+  }).flat();
+  changed(true);
+  select(made[0], made.slice(1));
+  loadImages(false);
+  return made;
+}
+
+function repeatTags(count, { x = 0, y = 0, z = 0 }) {
+  const made = copyTags(count, (copy, i) => OMTSceneView.shift(copy, { x: x * i, y: y * i, z: z * i }));
+  status(`Made ${made.length === 1 ? 'one copy' : `${made.length} copies`}. Use Undo to remove them.`);
+}
+
+const shareCopy = SceneEditorsUI.shareCopies('omtSceneEditor', data => {
+  copied = data;
+  $('pasteTag').disabled = !scene;
+  $('pasteSettings').disabled = !current;
+});
+
 function copyTag() {
-  copied = { game: scene.game, element: structuredClone(current) };
-  $('pasteTag').disabled = false;
-  status(`Copied ${OMTSceneFields.TYPES[current.tag][0].toLowerCase()}. You can paste it in this scene or in another one.`);
+  const all = SceneGroup.all();
+  copied = { game: scene.game, element: structuredClone(current), more: structuredClone(all.slice(1)) };
+  $('pasteTag').disabled = $('pasteSettings').disabled = false;
+  shareCopy(copied);
+  status(`Copied ${all.length > 1 ? `${all.length} tags` : OMTSceneFields.TYPES[current.tag][0].toLowerCase()}. You can paste it in this scene or in another one, also in another tab.`);
+}
+
+// Gives the selected tags what the copied one has, but not its name, place, size or file.
+function pasteSettings() {
+  if (copied.game !== scene.game) return status('Settings can only be pasted in scenes from the same game.');
+  const count = ChangesWindow.pasteSettings(copied.element, SceneGroup.all());
+  if (!count) return status(`The copied tag is of another type: ${OMTSceneFields.TYPES[copied.element.tag][0]}`);
+  changed(true);
+  rebuild();
+  status(`Pasted the settings of the copied tag into ${count === 1 ? 'this one' : `${count} tags`}`);
 }
 
 function pasteTag() {
   if (copied.game !== scene.game) return status(`Tags can only be pasted in scenes from the same game. The copied tag is from ${OMTSceneFormat.GAMES[copied.game].name}.`);
-  const element = OMTSceneFormat.insert(scene, structuredClone(copied.element));
+  const [element, ...more] = [copied.element, ...copied.more ?? []].map(other => OMTSceneFormat.insert(scene, structuredClone(other)));
   changed(true);
-  select(element);
-  if (imagesOn) loadImages(false);
-  status('Tag pasted');
+  select(element, more);
+  loadImages(false);
+  status(more.length ? `Pasted ${more.length + 1} tags` : 'Tag pasted');
 }
 
 const isTyping = target => target.matches?.('textarea, select, input:not([type="range"], [type="checkbox"], [type="color"])');
@@ -571,14 +669,21 @@ function pressKey(event) {
     if (key === 'z') return run(event.shiftKey ? 'redo' : 'undo', () => travel(event.shiftKey ? 'redo' : 'undo'));
     if (key === 'y') return run('redo', () => travel('redo'));
     if (key === 'd') return run('copyOf', duplicateTag);
+    if (key === 'a' && event.target === $('view')) return run('selectFound', selectFound);
     if (key === 'c' && !String(getSelection())) return run('copyTag', copyTag);
-    if (key === 'v') return run('pasteTag', pasteTag);
+    if (key === 'v') return event.shiftKey ? run('pasteSettings', pasteSettings) : run('pasteTag', pasteTag);
     return;
+  }
+  if (key === 'escape' && OMTSceneView.dragging()) {
+    if (!OMTSceneView.drop()) return;
+    OMTSceneHistory.undo();
+    return status('Put back where it was');
   }
   if (key === 'escape' && OMTSceneView.picking()) {
     OMTSceneView.pickSquare(null);
     return status('Stopped picking a square');
   }
+  if (key === 'escape' && event.target === $('view') && SceneGroup.isMany()) return select(current);
   if (event.altKey && (key === 'arrowup' || key === 'arrowdown') && !isTyping(event.target)) return run(key === 'arrowup' ? 'moveUp' : 'moveDown', () => moveTag(key === 'arrowup' ? -1 : 1));
   if (event.altKey && (key === 'arrowleft' || key === 'arrowright') && !isTyping(event.target)) {
     event.preventDefault();
@@ -590,7 +695,7 @@ function pressKey(event) {
   if (key === 'f') return OMTSceneView.center();
   if (key === 'h') return run('hideTag', hideTag);
   if (key === '[' || key === ']') {
-    if (!OMTSceneView.rotate(current, key === '[' ? -1 : 1)) return;
+    if (!SceneGroup.all().filter(element => OMTSceneView.rotate(element, key === '[' ? -1 : 1)).length) return;
     changed();
     return OMTSceneFields.sync();
   }
@@ -598,14 +703,14 @@ function pressKey(event) {
   const move = { arrowleft: [-step, 0], arrowright: [step, 0], arrowup: [0, -step], arrowdown: [0, step], pageup: [0, 0, step], pagedown: [0, 0, -step] }[key];
   if (!move) return;
   event.preventDefault();
-  if (!OMTSceneView.nudge(current, ...move)) return;
+  if (!SceneGroup.all().filter(element => OMTSceneView.nudge(element, ...move)).length) return;
   changed();
   OMTSceneFields.sync();
 }
 
 const CHOICES = {
   image: ['Choose a picture', 'pictures'], frames: ['Choose an animation', 'animations'], person: ['Choose a character', 'character models'], thing: ['Choose an item', 'item models'],
-  movie: ['Choose a movie', 'movies'], script: ['Choose a script', 'scripts'], sound: ['Choose a sound', 'sounds'], music: ['Choose the music', 'music'], scene: ['Choose a scene', 'scenes']
+  movie: ['Choose a movie', 'movies'], script: ['Choose a script', 'scripts'], sound: ['Choose a sound', 'sounds'], music: ['Choose the music', 'music'], background: ['Choose a background sound', 'sounds'], scene: ['Choose a scene', 'scenes']
 };
 
 async function choices(kind) {
@@ -657,6 +762,19 @@ async function choose(kind, now) {
 
 let player = null;
 
+// Opens the picture or sound in its own editor.
+async function editMedia(kind, name) {
+  if (!name) return status('Choose a file first.');
+  const isSound = !['image', 'frames'].includes(kind);
+  try {
+    const place = isSound ? OMTSceneWorld.soundPlace(kind, name) : await OMTSceneImages.placeOf(sceneName(), kind === 'frames' ? OMTSceneImages.frameName(name) : name);
+    if (!place) return status(`${name} is not in the ${isSound ? 'sound' : 'picture'} files of the mod folder.`);
+    window.open(GameFolder.entryLink(isSound ? 'AudioEditor.html' : 'GraphicEditor.html', place.path, place.entry));
+  } catch (error) {
+    status(error.message);
+  }
+}
+
 async function playSound(kind, name) {
   if (player) {
     player.pause();
@@ -689,6 +807,7 @@ async function reconnect() {
   try {
     if (await GameFolder.reconnect(folder)) {
       await listFiles();
+      await GameFolder.openLinked(files, openFile);
       return;
     }
     status('Access was not allowed. Click anywhere to try again.');
@@ -699,13 +818,41 @@ async function reconnect() {
 }
 
 async function init() {
-  const host = { scene: () => scene, selected: () => current, sceneName, select, changed, rebuild, status, choose, hover: text => { $('cell').textContent = text; }, findNamed, openNamed: openItem, play: playSound, imageChosen: () => { if (imagesOn) loadImages(false); }, moved: () => { changed(); OMTSceneFields.sync(); } };
+  const host = { scene: () => scene, selected: () => current, selection: SceneGroup.all, toggled: SceneGroup.toggled, snap: () => Math.max(0, Number($('snap').value) || 0), sceneName, select, changed, rebuild, status, choose, hover: text => { $('cell').textContent = text; }, findNamed, openNamed: openItem, play: playSound, editMedia, imageChosen: () => loadImages(false), moved: () => { changed(); OMTSceneFields.sync(); } };
   host.pickSquare = action => {
     OMTSceneView.pickSquare(action);
     $('view').focus({ preventScroll: true });
     status('Click the square on the floor to walk to. Press Esc to stop.');
   };
-  OMTSceneFields.init(host);
+  SceneGroup.init({ scene: host.scene, selected: host.selected, canJoin: OMTSceneView.canJoin });
+  // What is changed in the panel is also changed in the other selected tags.
+  OMTSceneFields.init({ ...host, changed: renamed => { SceneGroup.spread(); changed(renamed); } });
+  ArrangeTools.init($('arrange'), { status, kinds: () => OMTSceneView.kindsOf(SceneGroup.all()), ways: () => OMTSceneView.waysOf(SceneGroup.all()), move: moves => {
+    moves.forEach(([element, by]) => OMTSceneView.shift(element, by));
+    changed();
+    rebuild();
+  }, repeat: repeatTags });
+  ChangesWindow.init({
+    noun: 'scene', status, isOpen: () => Boolean(scene), file: () => file, files: () => files,
+    read: (bytes, path) => {
+      const other = OMTSceneFormat.parse(bytes, path);
+      if (other.game !== scene.game) throw new Error('It is a scene from another game.');
+      return other;
+    },
+    compare: ChangesWindow.forTags({
+      scene: () => scene, nameOf: OMTSceneFields.nameOf, titleOf: element => [OMTSceneFields.TYPES[element.tag]?.[0] ?? element.tag, OMTSceneFields.nameOf(element)].filter(Boolean).join(': '),
+      select: element => {
+        select(element);
+        OMTSceneView.center?.();
+      },
+      changed: (element = current) => {
+        current = element;
+        changed(true);
+        select(element);
+        loadImages(false);
+      }
+    })
+  });
   OMTSceneNavigator.init({
     scene: () => scene, selected: () => current, select, dirty: () => dirty,
     hasDiskFile: () => Boolean(file?.handle), open: openItem,
@@ -722,6 +869,7 @@ async function init() {
   $('moveUp').onclick = () => moveTag(-1);
   $('moveDown').onclick = () => moveTag(1);
   $('hideTag').onclick = hideTag;
+  $('openModel').onclick = () => window.open(`ModelEditor.html${GameFolder.linkTo(modelPath())}`);
   $('showTags').onclick = () => { OMTSceneView.showAll(); updateTools(); };
   $('tagFilter').oninput = listTags;
   $('tagFilter').onkeydown = event => {
@@ -745,7 +893,9 @@ async function init() {
   };
   OMTSceneView.init($('view'), host);
   OMTSceneView.setView('game');
-  OMTSceneHistory.init({ scene: () => scene, selected: () => current, restore, update: updateHistory });
+  OMTSceneHistory.init({ scene: () => scene, selected: () => current, dragging: OMTSceneView.dragging, restore, update: updateHistory });
+  // A drag right after another change is a step of its own.
+  $('view').addEventListener('pointerdown', () => { if (scene) OMTSceneHistory.settle(); });
   OMTSceneFind.init({ scene: () => scene, path: () => file.path, files: () => files, isOpen: item => Boolean(scene) && item.path === file.path, read: readBytes, write: writeBytes, replaceElements, open: openItem, select,
     saved: items => Promise.all(items.map(item => OMTSceneWorld.learn(item.path, readBytes, item.handle))) });
   const refreshed = () => { if (scene) rebuild(); };
@@ -769,7 +919,10 @@ async function init() {
     const saved = await GameFolder.get();
     folder = saved.handle;
     if (!folder) status('Choose a mod folder on the main page first.');
-    else if (saved.granted) await listFiles();
+    else if (saved.granted) {
+      await listFiles();
+      await GameFolder.openLinked(files, openFile);
+    }
     else {
       status(`Click anywhere to allow access to "${folder.name}".`);
       document.addEventListener('click', reconnect, { once: true });
@@ -789,6 +942,7 @@ $('find').addEventListener('click', OMTSceneFind.open);
 $('copyOf').addEventListener('click', duplicateTag);
 $('copyTag').addEventListener('click', copyTag);
 $('pasteTag').addEventListener('click', pasteTag);
+$('pasteSettings').addEventListener('click', pasteSettings);
 document.addEventListener('keydown', pressKey);
 $('duplicate').addEventListener('click', duplicate);
 $('saveCopy').addEventListener('click', saveNewCopy);
@@ -798,6 +952,7 @@ $('reloadScene').addEventListener('click', () => {
 });
 $('save').addEventListener('click', saveFile);
 $('export').addEventListener('click', exportFile);
+$('savePicture').addEventListener('click', () => savePicture().catch(error => status(error.message)));
 $('checkScene').addEventListener('click', OMTSceneFind.check);
 $('places').addEventListener('click', OMTScenePlaces.open);
 $('combine').addEventListener('click', OMTSceneCombine.open);
@@ -806,11 +961,18 @@ $('tags').addEventListener('change', () => select(scene.elements[Number($('tags'
 $('newTag').addEventListener('click', showTagTypes);
 $('tagCancel').addEventListener('click', () => $('tagDialog').close());
 $('removeTag').addEventListener('click', removeTag);
+$('selectFound').addEventListener('click', selectFound);
 $('loadImages').addEventListener('click', () => loadImages(true));
 window.addEventListener('beforeunload', event => {
   if (!dirty) return;
   keepDraft();
   event.preventDefault();
+});
+
+// What another tab saved is shown here too.
+GameFolder.whenSaved(/\.(omt|wav|grn|gr2)$/i, () => folder && !busy && !OMTSceneView.dragging(), async path => {
+  await refreshFiles();
+  status(`${path.split('/').pop()} was saved in another tab, so the files were read again.`);
 });
 
 init();

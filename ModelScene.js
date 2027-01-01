@@ -318,5 +318,5 @@ const ModelScene = (() => {
     return { ...model, group: model.name, bones: [{ name: model.name, parent: -1, position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [...NONE] }], meshes: meshes.map(mesh => ({ ...mesh, joints: mesh.joints.map(() => 0), weights: mesh.weights.map((_, i) => i % 4 ? 0 : 1) })) };
   }
 
-  return { version: 50, guess, attach, belongs, only, dress, carry, RATE, conversion, toModel, posesFor, timesOf, titleOf, compare, refit };
+  return { version: 56, trackOf, guess, attach, belongs, only, dress, carry, RATE, conversion, toModel, posesFor, timesOf, titleOf, compare, refit };
 })();

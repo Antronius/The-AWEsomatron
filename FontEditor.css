@@ -1,0 +1,60 @@
+/* Used by the Font Editor, after the styles of the scene editors. */
+#boxes { grid-template-columns: minmax(0, 1fr) minmax(0, 400px); }
+section > #about { margin: 0; text-align: left; color: rgb(180, 180, 180); }
+#about:empty, #original[hidden], #sizeLabel[hidden], #sprites[hidden], #sheetOut[hidden], #sheetIn[hidden] { display: none; }
+#sampleBox label, #actions label { display: inline-flex; gap: 6px; align-items: center; }
+#sampleBox select { width: auto; }
+#sample { box-sizing: border-box; width: 100%; padding: 6px; }
+#sampleView { overflow: auto; max-height: 260px; }
+#sampleCanvas { display: block; image-rendering: pixelated; }
+#sampleNote, #selection { color: rgb(180, 180, 180); }
+#sampleNote.warn { color: rgb(255, 200, 100); }
+
+#grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(68px, 1fr)); gap: 6px; max-height: 66vh; overflow: auto; padding: 2px; }
+#grid button { display: flex; flex-direction: column; gap: 2px; align-items: center; min-width: 0; margin: 0; padding: 4px; }
+#grid button[aria-selected="true"] { border-color: white; background-color: rgb(75, 95, 120); }
+#grid button.changed small::after { content: ' *'; color: rgb(255, 200, 100); }
+#grid button.missing { opacity: 0.5; }
+#grid canvas { max-width: 100%; image-rendering: pixelated; }
+#grid small { color: rgb(190, 190, 190); white-space: nowrap; }
+
+#letterBox { position: sticky; top: 8px; }
+#letterView { width: 100%; border-radius: 6px; image-rendering: pixelated; background: repeating-conic-gradient(rgb(80, 80, 80) 0 25%, rgb(60, 60, 60) 0 50%) 0 0 / 16px 16px; }
+#actions { display: flex; flex-direction: column; gap: 8px; }
+#actions input[type="number"] { width: 76px; padding: 4px; }
+#actions .step { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px; align-items: center; }
+#actions .step button { min-width: 34px; }
+#actions p { margin: 0; text-align: left; color: rgb(180, 180, 180); }
+
+.makeDialog { width: min(980px, 94vw); }
+.makeDialog p { text-align: left; }
+.makeDialog .makeRows { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 12px 0; }
+.makeDialog label { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; }
+.makeDialog input, .outlineDialog input, .colourDialog input { margin: 0; }
+.makeDialog [hidden] { display: none; }
+.makeDialog input[type="checkbox"] { width: auto; margin: 0; }
+.makeDialog input[type="number"] { width: 74px; }
+.makeDialog input[name="sample"] { width: 420px; max-width: 70vw; }
+.makeDialog .makeView { overflow: auto; margin: 10px 0; padding: 10px; border-radius: 6px; background-color: rgb(48, 88, 120); }
+.makeDialog canvas { display: block; image-rendering: pixelated; }
+
+.outlineDialog { width: 96vw; max-width: none; height: 94vh; max-height: none; }
+.outlineDialog[open] { display: flex; flex-direction: column; gap: 8px; }
+.outlineDialog header { display: flex; gap: 14px; align-items: baseline; }
+.outlineDialog h1, .outlineDialog p { margin: 0; text-align: left; }
+.outlineDialog canvas { flex: 1; min-height: 0; width: 100%; touch-action: none; cursor: crosshair; }
+.outlineDialog label { display: inline-flex; gap: 6px; align-items: center; }
+.outlineDialog input[type="number"] { width: 70px; }
+.outlineDialog input[type="checkbox"] { width: auto; margin: 0; }
+.outlineDialog select { width: auto; }
+
+.colourDialog label { display: grid; grid-template-columns: 130px minmax(0, 1fr) 50px; gap: 8px; align-items: center; margin: 6px 0; }
+.colourDialog label.check { display: flex; }
+.colourDialog input[type="checkbox"] { width: auto; margin: 0; }
+.colourDialog .colourView { overflow: auto; padding: 10px; border-radius: 6px; background-color: rgb(48, 88, 120); }
+.colourDialog canvas { display: block; zoom: 2; image-rendering: pixelated; }
+
+@media (max-width: 1200px) {
+  #boxes { grid-template-columns: minmax(0, 1fr); }
+  #letterBox { position: static; }
+}

@@ -14,10 +14,11 @@ const OMTSceneCheck = (() => {
       if (value && OMTSceneWorld.list(kind, game).length && !OMTSceneWorld.has(kind, value, game)) problems.push({ element, text: `Not in the mod folder: ${title} "${value}". This is fine if it is from the original game.` });
     };
     for (const element of scene.elements) {
-      if (element.tag === 'CHAR' || element.tag === 'NPCX' || element.tag === 'PCXX') need(element, 'person', element.name, 'the model');
-      if (element.tag === 'ITEM' || element.tag === 'PIEC') need(element, 'thing', element.name, 'the model');
+      if (['CHAR', 'NPCX', 'PCXX'].includes(element.tag) || OMTSceneBFBB.people.has(element.tag)) need(element, 'person', element.name, 'the model');
+      if (['ITEM', 'PIEC'].includes(element.tag) || OMTSceneBFBB.pickups.has(element.tag)) need(element, 'thing', element.name, 'the model');
       if (element.tag === 'BINK') need(element, 'movie', element.name, 'the movie');
-      ['sound', 'hoverSound', 'clickSound', 'walkSound', 'runSound', 'ambientSound', 'soundLoop'].forEach(key => need(element, 'sound', element[key], 'the sound'));
+      ['sound', 'hoverSound', 'clickSound', 'walkSound', 'runSound', 'soundLoop'].forEach(key => need(element, 'sound', element[key], 'the sound'));
+      need(element, 'background', element.ambientSound, 'the background sound');
       need(element, 'music', element.music, 'the music');
       EVENTS.filter(key => element[key]).forEach(key => {
         const target = OMTSceneScript.destination(element[key], game);
@@ -56,7 +57,7 @@ const OMTSceneCheck = (() => {
     if (usedFloors.length) {
       const starts = elements.find(({ tag }) => tag === 'STPT');
       starts?.points.forEach((point, i) => {
-        if (OMTSceneWorld.used(point) && !onFloor(point.y)) add(starts, `Start point ${OMTSceneView.pointName(i)} is not at the height of a floor, so the player cannot walk from there.`);
+        if (OMTSceneWorld.used(point) && !onFloor(point.y)) add(starts, `Start point ${OMTSceneView.pointName(i, game)} is not at the height of a floor, so the player cannot walk from there.`);
       });
       elements.filter(({ tag, player, terrain }) => tag === 'CHAR' && player && terrain).filter(({ y }) => !onFloor(y)).forEach(element => add(element, 'The player is not at the height of a floor, so the player cannot walk. Use "Put it on the floor".'));
     }
@@ -74,7 +75,9 @@ const OMTSceneCheck = (() => {
       if (['2DOB', 'ANIM', 'BINK', 'CHAR', 'ITEM', 'NPCX', 'PCXX', 'PIEC'].includes(element.tag) && !element.name) add(element, `This ${OMTSceneFields.TYPES[element.tag][0].replace(/^[A-Z](?=[a-z])/, letter => letter.toLowerCase())} has no ${element.tag === '2DOB' || element.tag === 'ANIM' ? 'image' : element.tag === 'BINK' ? 'movie' : 'model'}.`);
       if (['SNAK', 'SUBX'].includes(element.tag) && !OMTSceneGames.gameOf(name)) add(element, 'The player can only collect this in a minigame, and the name of this scene does not start one.');
       if (element.tag === 'ANIM' && element.frames < 1) add(element, 'This animation has no frames.');
-      if (OMTSceneFormat.AREAS.includes(element.tag) && !(element.right > element.left && element.bottom > element.top)) add(element, 'This area has no size, so the player cannot click it.');
+      // The minigames have elements that only use the position.
+      const { left, right, top, bottom } = element, unused = !left && !right && !top && !bottom && !element.event;
+      if (OMTSceneFormat.AREAS.includes(element.tag) && !unused && !(element.right > element.left && element.bottom > element.top)) add(element, 'This area has no size, so the player cannot click it.');
       if (element.accepts && !element.itemEvent) add(element, `Using "${element.accepts}" here does nothing. Choose an action for the right item.`);
     }
     if (files) problems.push(...doubles(scene, path), ...missing(scene, path));

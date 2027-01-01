@@ -1,0 +1,10 @@
+#text { flex: 1; box-sizing: border-box; width: 100%; padding: 8px; font-family: Consolas, monospace; white-space: pre; resize: none; }
+#text[hidden], #fields[hidden], #animation[hidden] { display: none; }
+#view { cursor: grab; }
+#kindFilter { padding: 6px; }
+#usedList, #placedList { display: grid; gap: 6px; max-height: 50vh; overflow: auto; margin-bottom: 12px; }
+#usedList button { text-align: left; overflow-wrap: anywhere; }
+#usedList small { display: block; color: rgb(180, 180, 180); }
+#placedList input { width: auto; margin: 0; }
+#placedList .check span { overflow-wrap: anywhere; }
+#placedDialog p, #usedDialog p { text-align: left; }

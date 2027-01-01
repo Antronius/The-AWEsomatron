@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Info Editor</title>
+  <link rel="stylesheet" href="Styles.css">
+  <link rel="stylesheet" href="SceneEditorsBase.css">
+  <link rel="stylesheet" href="SceneEditorsShared.css">
+  <link rel="stylesheet" href="SidebarLists.css">
+  <link rel="stylesheet" href="PicturePaint.css">
+  <link rel="stylesheet" href="InfoEditor.css">
+</head>
+<body>
+  <h1>Info Editor</h1>
+  <a href="Editor.html">Back to the AWEsomatron</a>
+  <main>
+    <aside>
+      <button type="button" id="refresh" title="Look for new and changed files in the mod folder">Refresh</button>
+      <button type="button" id="reload">Reload from disk</button>
+      <div class="sidebarFilter"><input type="search" id="fileFilter" placeholder="Search programs and icons" aria-label="Search programs and icons"><button type="button" data-clear-sidebar="fileFilter" aria-label="Clear program search">Clear</button></div>
+      <small id="fileCount" aria-live="polite"></small>
+      <select id="files" size="20" autocomplete="off" aria-label="Programs and icons"></select>
+    </aside>
+    <section>
+      <strong id="filename"></strong>
+      <div class="tools">
+        <button type="button" id="save" title="Ctrl+S">Save</button>
+        <button type="button" id="undo" title="Ctrl+Z">Undo</button>
+        <button type="button" id="redo" title="Ctrl+Y">Redo</button>
+        <button type="button" id="export">Export</button>
+        <button type="button" id="original" hidden>Put back the original</button>
+      </div>
+      <div id="boxes">
+        <div class="panel" id="tagBox">
+          <div id="fields"></div>
+        </div>
+        <div class="panel" id="iconBox">
+          <strong>Icon</strong>
+          <div id="mock" aria-label="How it looks in Windows">
+            <div class="bar"><canvas id="barIcon" width="16" height="16"></canvas><span id="barTitle"></span><b aria-hidden="true">✕</b></div>
+            <div class="desktop"><canvas id="bigIcon" width="48" height="48"></canvas><span id="bigName"></span></div>
+          </div>
+          <div class="tools">
+            <button type="button" id="replaceIcon" title="A picture is made into every usual size. An ICO file is used as it is. You can also drop a file here.">Replace icon</button>
+            <button type="button" id="saveIcon">Save as ICO</button>
+            <select id="newSize" aria-label="Size to add"></select>
+            <button type="button" id="addSize" title="Makes this size from the largest one">Add size</button>
+          </div>
+          <div id="sizes"></div>
+          <p id="iconNote"></p>
+          <input type="file" id="pictureFile" accept="image/*,.ico,.pcx" hidden>
+        </div>
+      </div>
+    </section>
+  </main>
+  <p id="status" role="status"></p>
+
+  <script src="GameFolder.js"></script>
+  <script src="MediaEditorTools.js"></script>
+  <script src="OPKPictures.js"></script>
+  <script src="ImageTools.js"></script>
+  <script src="PaintTools.js"></script>
+  <script src="PicturePaint.js"></script>
+  <script src="LevelFiles.js"></script>
+  <script src="InfoProgram.js"></script>
+  <script src="InfoIcon.js"></script>
+  <script src="SidebarLists.js"></script>
+  <script src="InfoEditor.js"></script>
+</body>
+</html>

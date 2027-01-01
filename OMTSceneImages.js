@@ -118,7 +118,7 @@ const OMTSceneImages = (() => {
   async function locate(items, name) {
     for (const item of items) {
       const index = await indexOf(item), entry = index.entries.find(found => found.type === 'Canv' && found.name.toLowerCase() === name);
-      if (entry) return { index, entry };
+      if (entry) return { index, entry, path: item.path };
     }
     return null;
   }
@@ -168,13 +168,19 @@ const OMTSceneImages = (() => {
     return found ? decodeCanvas(await readEntry(found.index, found.entry)) : null;
   }
 
+  // The OMT file with a picture of a scene, and the name of the picture in it.
+  async function placeOf(sceneName, name) {
+    const found = await locate(sources(sceneName), name.toLowerCase());
+    return found && { path: found.path, entry: found.entry.name };
+  }
+
   function setLibrary(found) {
     library = found.sort((a, b) => a.path.localeCompare(b.path));
     indexes.clear();
   }
 
   return {
-    setLibrary, load, names, picture, readIndex, readEntry, frameName, skyOf,
+    setLibrary, load, names, picture, placeOf, readIndex, readEntry, frameName, skyOf,
     get: name => pictures.get(name.toLowerCase()) ?? null,
     ownArt: name => library.find(item => inArt(item) && baseName(item.path) === name.toLowerCase()) ?? null,
     hasArt: name => sources(name).length > 0

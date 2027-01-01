@@ -19,15 +19,15 @@ const OMTSceneFields = (() => {
     SQRX: ['Game square', 'An area used in a minigame, such as a square on a board']
   };
   Object.assign(TYPES, {
-    BOOT: ['Booty', 'A collectible in the scene'], PRUP: ['Power up', 'A power up in the scene'],
-    PROP: ['Prop', 'A scene object'], GADG: ['Gadget', 'A gadget in the scene'], PART: ['Particles', 'A particle effect'],
-    GEAR: ['Gear', 'A gear object'], LKEY: ['Key', 'A key in the scene'],
-    DGPL: ['Player variant', 'A character variant'], KELP: ['Kelp object', 'A Kelp Forest object'],
-    BBPL: ['Player variant', 'A character variant'], PLAY: ['Player', 'A player character'],
-    LABP: ['Player variant', 'A player character variant'], FORM: ['Formation', 'A formation object'],
-    CBOT: ['CBOT robot', 'A robot object'], BBOT: ['BBOT robot', 'A robot object'], KBOT: ['KBOT robot', 'A robot object'],
-    GBOT: ['GBOT robot', 'A robot object'], LBOT: ['LBOT robot', 'A robot object'],
-    CREV: ['Crevice', 'A crevice area'], LADD: ['Ladder', 'A ladder area'], ROPE: ['Rope', 'A rope area']
+    BOOT: ['Booty', 'A 3D collectible shown in its own box on the screen'], PRUP: ['Power up', 'A 3D power up shown in its own box on the screen'],
+    PROP: ['Prop', 'A 3D object shown in its own box on the screen'], GADG: ['Gadget', 'A 3D gadget shown in its own box on the screen'], PART: ['Part', 'A 3D part shown in its own box on the screen'],
+    GEAR: ['Gear', 'A 3D gear shown in its own box on the screen'], LKEY: ['Key', 'A 3D key shown in its own box on the screen'],
+    BBPL: ['Bikini Bottom player', 'The character the player controls in a Bikini Bottom minigame'], PLAY: ['Cave player', 'The character the player controls in a cave minigame'],
+    KELP: ['Kelp Forest player', 'The character the player controls in a Kelp Forest minigame'], DGPL: ['Graveyard player', 'The character the player controls in a graveyard minigame'],
+    LABP: ['Lab player', 'The character the player controls in a lab minigame'], FORM: ['Platform', 'A picture in a minigame that can move'],
+    BBOT: ['Bikini Bottom robot', 'A robot in a Bikini Bottom minigame'], CBOT: ['Cave robot', 'A robot in a cave minigame'], KBOT: ['Kelp Forest robot', 'A robot in a Kelp Forest minigame'],
+    GBOT: ['Graveyard robot', 'A robot in a graveyard minigame'], LBOT: ['Lab robot', 'A robot in a lab minigame'],
+    CREV: ['Crevice', 'An area on the screen where the player can fall'], LADD: ['Ladder', 'An area on the screen where the player can climb'], ROPE: ['Rope', 'An area on the screen where the player can hold on to a rope']
   });
   const FULL = 16384;
   let host, syncs = [], open = {}, lists = 0;
@@ -152,10 +152,18 @@ const OMTSceneFields = (() => {
     const warning = make('small', { className: 'warning' }), speech = make('small', { className: 'speech' });
     let exit = null;
     const go = mode === 'event' || kind === 'scene' ? button('Go to scene', () => host.openNamed(exit)) : null;
+    let script = null;
+    const goScript = mode === 'event' || kind === 'script' ? button('Open script', () => window.open(`ScriptEditor.html${GameFolder.linkTo(script)}`)) : null;
     const show = () => {
       if (mode) {
         warning.textContent = OMTSceneScript.check(mode, input.value, game, host.sceneName());
         speech.textContent = OMTSceneScript.explain(mode, input.value, game, host.sceneName(), host.scene().elements[0].gameType === 1);
+      }
+      if (goScript) {
+        const called = kind === 'script' ? input.value.trim() : OMTSceneScript.scriptOf(input.value, game);
+        script = called ? OMTSceneWorld.scriptPath(called, game, host.sceneName()) : null;
+        goScript.hidden = !script;
+        goScript.title = script ? `Opens ${script} in a new tab` : '';
       }
       if (!go) return;
       const target = OMTSceneScript.destination(kind === 'scene' && game === 'stoo' && input.value.trim() ? `scene ${input.value}` : input.value, game);
@@ -183,12 +191,18 @@ const OMTSceneFields = (() => {
       const value = await OMTSceneScript.open(mode, input.value, host.scene(), host.sceneName());
       if (value !== null) use(value);
     }));
-    if (kind === 'sound' || kind === 'music') controls.push(button('Play', () => host.play(kind, input.value)));
+    if (['sound', 'music', 'background'].includes(kind)) controls.push(button('Play', () => host.play(kind, input.value)));
     if (kind) controls.push(button('Choose', async () => {
       const value = await host.choose(kind, input.value);
       if (value) use(value);
     }));
+    if (['image', 'frames', 'sound', 'music', 'background'].includes(kind)) {
+      const edit = button('Edit', () => host.editMedia(kind, input.value.trim()));
+      edit.title = 'Opens it in a new tab';
+      controls.push(edit);
+    }
     if (go) controls.push(go);
+    if (goScript) controls.push(goScript);
     suggestions(input, options.known);
     show();
     const line = row(name, ...controls);
@@ -301,6 +315,7 @@ const OMTSceneFields = (() => {
         text(e, 'description', 'Name on hover'), visibleField(e)),
       frames ? animationFields(e) : null,
       section('Position', slide(e, 'x', 'Left / right', { min: -200, max: 640, unit: 'px' }), slide(e, 'y', 'Up / down', { min: -200, max: 480, unit: 'px' }), choose(e, 'post', 'Layer', postOptions()), slide(e, 'z', 'Distance', { min: -2000, max: 5000 }), depthNote()),
+      e.tag === 'FORM' ? section('Movement', check(e, 'moving', 'Moves'), count(e, 'edge1', 'First edge', 640, 0, 'px'), count(e, 'edge2', 'Second edge', 640, 0, 'px'), slide(e, 'speed', 'Speed', { max: 20, step: 0.1 })) : null,
       video ? section('Playing', check(e, 'continuous', 'Play all the time'), check(e, 'clickToPlay', 'Play when clicked')) : null,
       clickFields(e), areaFields(e), walkFields(e),
       closed('Sound', text(e, 'sound', 'Sound', soundOptions), frames ? count(e, 'soundFrame', 'Play it on frame', 100) : null, text(e, 'hoverSound', 'Sound on hover', soundOptions), text(e, 'clickSound', 'Sound on click', soundOptions)),
@@ -372,9 +387,9 @@ const OMTSceneFields = (() => {
         facing(e), slide(e, 'pitch', 'Tilt', angle(-180)), slide(e, 'roll', 'Lean', angle(-180)), slide(e, 'scale', 'Size', percent()),
         slide(e, 'radius', 'Reach', { max: 500 }), check(e, 'enter', 'The player must enter the reach'), check(e, 'terrain', 'Stays on the walkable floor')),
       clickFields(e), e.tag === 'TRIG' ? section('Door', check(e, 'door', 'This is a door'), text(e, 'doorAnimation', 'Door animation', { kind: 'frames' }), slide(e, 'turnPlayer', 'Player turns to', angle())) : null,
-      areaFields(e), itemFields(e), walkFields(e), e.tag === 'ITEM' ? mixFields(e) : null,
+      areaFields(e), itemFields(e), walkFields(e), e.tag === 'ITEM' && host.scene().game === 'scn' ? mixFields(e) : null,
       person ? closed('Behaviour', check(e, 'faceUser', 'Turns to the player when used'), slide(e, 'turnPlayer', 'Player turns to', angle()), text(e, 'idleScript', 'Idle script', { kind: 'script' }), text(e, 'shadow', 'Shadow picture', { kind: 'image' })) : closed('Shadow', text(e, 'shadow', 'Shadow picture', { kind: 'image' })),
-      person ? closed(scooby ? 'Clothing' : 'Attached object',
+      person ? closed('clothing' in e ? 'Clothing' : 'Attached object',
         text(e, 'clothing', 'Clothing'),
         button('Preview clothing', () => SceneMeshes.chooseOutfit(e, e.name, e.clothing)),
         text(e, 'attached', 'Object', { kind: 'thing' }), boneField(e, 'fromBone', 'Bone of the object', 'attached'),
@@ -385,7 +400,7 @@ const OMTSceneFields = (() => {
   }
 
   function boxFields(e) {
-    const guest = 'name' in e, piece = e.tag === 'PIEC';
+    const guest = 'name' in e, piece = e.tag === 'PIEC' || OMTSceneBFBB.pickups.has(e.tag);
     return [
       section('Basics',
         text(e, 'name', 'Model name', { kind: piece ? 'thing' : 'person' }), text(e, 'folder', 'Model folder'), text(e, 'description', 'Name on hover'), text(e, 'clothing', 'Clothing'),
@@ -397,7 +412,7 @@ const OMTSceneFields = (() => {
       section('Model', slide(e, 'scale', 'Size', percent()), facing(e), slide(e, 'pitch', 'Tilt', angle(-180)), slide(e, 'roll', 'Lean', angle(-180)), slide(e, 'distance', 'Camera distance', { min: 50, max: 2000 }), slide(e, 'offsetY', 'Up / down in the box', { min: -300, max: 300 })),
       areaFields(e),
       closed('Shadow', check(e, 'hasShadow', 'Has a shadow'), slide(e, 'shadowDistance', 'Shadow distance', { min: -300, max: 300, whole: true }), slide(e, 'shadowScale', 'Shadow size', percent())),
-      e.tag === 'NPCX' ? section('Behaviour', slide(e, 'speed', 'Speed', { max: 20, step: 0.1 }), check(e, 'chase', 'Chases the player'), check(e, 'terrain', 'Stays on the walkable floor'), check(e, 'friend', 'Is a friend'), event(e, 'friendEvent', 'Friend action'), text(e, 'script', 'Script', { kind: 'script' }), text(e, 'soundLoop', 'Repeating sound', soundOptions)) : null,
+      'speed' in e ? section('Behaviour', slide(e, 'speed', 'Speed', { max: 20, step: 0.1 }), check(e, 'chase', 'Chases the player'), check(e, 'terrain', 'Stays on the walkable floor'), check(e, 'friend', 'Is a friend'), event(e, 'friendEvent', 'Friend action'), text(e, 'script', 'Script', { kind: 'script' }), text(e, 'soundLoop', 'Repeating sound', soundOptions)) : null,
       gameFields(e)
     ];
   }
@@ -422,10 +437,11 @@ const OMTSceneFields = (() => {
       if (code === 'l7g1') main = section('Monster', choose(e, 'param1', 'What appears here', [[-1, 'Nothing'], [0, 'Monster that rises in front'], [1, 'Monster that rises behind'], [2, 'Monster that slides in from the right']]), slide(e, 'param2', 'How far it moves', { max: 300, whole: true, unit: 'px' }));
       else ['param1', 'param2'].forEach((key, i) => spare(key, `Value ${i + 1}`));
     } else {
-      main = 'texture' in e ? section('Texture', count(e, 'texture', 'Other texture', 25), note('0 is the normal texture. 1 uses the texture with a B at the end of its name, 2 the one with a C, and so on.')) : null;
+      main = 'texture' in e ? section('Texture', count(e, 'texture', 'Other texture', 25), host.scene().game === 'scn3' ? null : note('0 is the normal texture. 1 uses the texture with a B at the end of its name, 2 the one with a C, and so on.')) : null;
       spare('minigame', 'Minigame');
-      if (e.tag === 'NPCX') ['param1', 'param2'].forEach((key, i) => spare(key, `Value ${i + 1}`));
+      if ('param1' in e) ['param1', 'param2'].forEach((key, i) => spare(key, `Value ${i + 1}`));
     }
+    if (host.scene().game === 'scn3') return [main, closed('Minigame numbers', ...unused, note('The code of the minigame decides what these numbers do.'))];
     return [main, closed('Numbers without a known use', ...unused, note('Nothing in the EXE was found that uses these numbers in this scene.'))];
   }
 
@@ -436,12 +452,13 @@ const OMTSceneFields = (() => {
       e.tag === 'SQRX' ? closed('Point on the screen', slide(e, 'x', 'Left / right', { max: 640, unit: 'px' }), slide(e, 'y', 'Up / down', { max: 480, unit: 'px' })) : null,
       closed('Sound', text(e, 'sound', 'Sound', soundOptions), text(e, 'hoverSound', 'Sound on hover', soundOptions), text(e, 'clickSound', 'Sound on click', soundOptions)),
       'highlight' in e ? closed('When pointed at', text(e, 'highlight', 'Picture to show', { kind: 'image' }), count(e, 'keyboard', 'Keyboard order', 50), note('The keyboard order decides in which order the arrow keys go through the buttons. 0 leaves it out.')) : null,
+      e.tag === 'LADD' ? section('Ladder', count(e, 'index', 'Number', 20), count(e, 'color', 'Colour number', 20)) : null,
       closed('Map numbers', count(e, 'worldIndex', 'World', 20, -1), count(e, 'gameIndex', 'Game', 20, -1), 'worldIndex' in e ? note('Use -1 for hotspots that do not belong to a world or a game.') : null),
       e.tag === 'SQRX' ? gameFields(e) : null
     ];
   }
 
-  const needed = e => 'name' in e && (host.scene().game === 'stoo' ? OMTSceneGames : OMTSceneRooms).needs(host.sceneName(), e.name);
+  const needed = e => 'name' in e && host.scene().game !== 'scn3' && (host.scene().game === 'stoo' ? OMTSceneGames : OMTSceneRooms).needs(host.sceneName(), e.name);
 
   function keepNote(e) {
     if (!('name' in e)) return null;
@@ -483,24 +500,9 @@ const OMTSceneFields = (() => {
       section('Camera angle', slide(c, 'angleX', 'Look down / up', degrees(-89, 89)), slide(c, 'angleY', 'Turn right / left', degrees(-180, 180)), slide(c, 'angleZ', 'Lean', degrees(-180, 180)), slide(c, 'pov', 'Zoom', { min: 100, max: 2000 })),
       section('Overall light', color(c, 'ambient', 'Light colour', 255)),
       section('When the scene starts', event(c, 'enterEvent', 'Action'), condition(c, 'condition', 'Only if')),
-      section('Music and sound', text(c, 'music', 'Music', { kind: 'music' }), text(c, 'ambientSound', 'Background sound', soundOptions), text(c, 'walkSound', 'Walking sound', soundOptions), text(c, 'runSound', 'Running sound', soundOptions), count(c, 'footsteps', 'Footsteps number', 10)),
+      section('Music and sound', text(c, 'music', 'Music', { kind: 'music' }), text(c, 'ambientSound', 'Background sound', { ...soundOptions, kind: 'background' }), text(c, 'walkSound', 'Walking sound', soundOptions), text(c, 'runSound', 'Running sound', soundOptions), count(c, 'footsteps', 'Footsteps number', 10)),
       closed('Scrolling', count(c, 'scrollType', 'Type', 20), count(c, 'scrollDirection', 'Direction', 20), slide(c, 'scrollSpeed', 'Speed', { min: 0, max: 1, step: 0.005 }), count(c, 'scrollStart', 'Start', 20)),
       closed('2D floor', check(c, 'terrain2d', 'Use a 2D floor'), note(c.terrain?.width ? 'Stored floor: ' + c.terrain.width + ' × ' + c.terrain.height : 'No 2D floor is stored.'))
-    ];
-  }
-
-  function bfbbObject(e) {
-    if (OMTSceneBFBB.edges.has(e.tag)) return [
-      section('Position', slide(e, 'x', 'World X', { min: -5000, max: 5000 }), slide(e, 'z', 'World Z', { min: -5000, max: 5000 })),
-      section('Bounds', ...['minX', 'maxX', 'minZ', 'maxZ'].map(key => count(e, key, key, 10000, -10000))),
-      clickFields(e), walkFields(e)
-    ];
-    const labels = { viewW: 'Width', viewH: 'Height', distance: 'Distance', offsetY: 'Vertical offset', parameter: 'Parameter', parameter1: 'Parameter 1', parameter2: 'Parameter 2', parameter3: 'Parameter 3', shadowDistance: 'Shadow distance', shadowScale: 'Shadow size', speed: 'Speed' };
-    return [
-      section('Object', text(e, 'name', 'Name', { kind: 'thing' }), text(e, 'variant', 'Variant'), text(e, 'extra', 'Extra name')),
-      section('Position and rotation', place(e), facing(e), slide(e, 'pitch', 'Tilt', angle(-180)), slide(e, 'roll', 'Lean', angle(-180)), slide(e, 'scale', 'Size', percent())),
-      section('Settings', check(e, 'hasShadow', 'Has shadow'), ...Object.entries(labels).map(([key, label]) => slide(e, key, label, { min: -5000, max: 5000, whole: ['viewW', 'viewH', 'parameter', 'parameter1', 'parameter2', 'parameter3', 'shadowDistance'].includes(key) }))),
-      areaFields(e)
     ];
   }
 
@@ -512,7 +514,7 @@ const OMTSceneFields = (() => {
       section('Camera angle', slide(c, 'angleX', 'Look down / up', degrees(-89, 89)), slide(c, 'angleY', 'Turn right / left', degrees(-180, 180)), slide(c, 'angleZ', 'Lean left / right', degrees(-180, 180)), slide(c, 'pov', 'Zoom', { min: 100, max: 2000 })),
       section('Overall light', color(c, 'ambient', 'Light colour', 255)),
       section('When the scene starts', event(c, 'enterEvent', 'Action'), condition(c, 'condition', 'Only if')),
-      section('Music and sound', text(c, 'music', 'Music', { kind: 'music', placeholder: 'None' }), text(c, 'ambientSound', 'Background sound', soundOptions), text(c, 'walkSound', 'Walking sound', soundOptions), text(c, 'runSound', 'Running sound', soundOptions), count(c, 'footsteps', 'Footsteps number', 10), scooby ? null : note('The songs of a chapter are called c1l1, c1l2 and so on in its music file. The action "skip" plays the next one.'), 'footsteps' in c && !scooby ? note('Footsteps number 2 uses the sounds walk2 and run2. 0 is silent.') : null),
+      section('Music and sound', text(c, 'music', 'Music', { kind: 'music', placeholder: 'None' }), text(c, 'ambientSound', 'Background sound', { ...soundOptions, kind: 'background' }), text(c, 'walkSound', 'Walking sound', soundOptions), text(c, 'runSound', 'Running sound', soundOptions), count(c, 'footsteps', 'Footsteps number', 10), scooby ? null : note('The songs of a chapter are called c1l1, c1l2 and so on in its music file. The action "skip" plays the next one.'), 'footsteps' in c && !scooby ? note('Footsteps number 2 uses the sounds walk2 and run2. 0 is silent.') : null),
       scooby ? null : section('Exit arrows',
         note('When the player points at something that leads to one of these scenes, the mouse pointer becomes an arrow in that direction. Write the scene the same way as in the action, such as c1l2s6p2. The same scene in two boxes gives a diagonal arrow.'),
         arrow('sceneLeft', 'Arrow to the left'), arrow('sceneRight', 'Arrow to the right'), arrow('sceneBottom', 'Arrow down'), arrow('sceneFar', 'Arrow up'),
@@ -668,7 +670,7 @@ const OMTSceneFields = (() => {
   function build(element) {
     syncs = [];
     if (!element) return [note('Choose a tag from the list above, or click something in the viewport.')];
-    const { tag } = element, make = host.scene().game === 'scn3' && (OMTSceneBFBB.objects.has(tag) || OMTSceneBFBB.edges.has(tag)) ? bfbbObject : { CAMR: cameraFields, LITE: lightFields, STPT: pointFields, GRID: floorFields }[tag]
+    const { tag } = element, make = { CAMR: cameraFields, LITE: lightFields, STPT: pointFields, GRID: floorFields }[tag]
       ?? (OMTSceneFormat.FLAT.includes(tag) ? pictureFields : OMTSceneFormat.BOXED.includes(tag) ? boxFields : OMTSceneFormat.AREAS.includes(tag) ? areaElement : solidFields);
     return [note(TYPES[tag][1] + '.'), oldNote(element), keepNote(element), ...make(element).flat(2)];
   }

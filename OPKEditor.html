@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>OPK Editor</title>
+  <link rel="stylesheet" href="Styles.css">
+  <link rel="stylesheet" href="SceneEditorsBase.css">
+  <link rel="stylesheet" href="SceneEditorsShared.css">
+  <link rel="stylesheet" href="SidebarLists.css">
+  <link rel="stylesheet" href="LevelEditor.css">
+  <link rel="stylesheet" href="OPKEditor.css">
+  <link rel="stylesheet" href="PicturePaint.css">
+</head>
+<body>
+  <h1>OPK Editor</h1>
+  <a href="Editor.html">Back to the AWEsomatron</a>
+  <main>
+    <aside>
+      <button type="button" id="duplicate">New level from duplicate</button>
+      <button type="button" id="refresh" title="Look for new and changed files in the mod folder">Refresh</button>
+      <button type="button" id="reload">Reload from disk</button>
+      <button type="button" id="sprites" title="The pictures are on the CD of the game, in the folder pics. Choose that folder, or a copy of it with any name.">Choose the sprite folder</button>
+      <small id="spriteNote"></small>
+      <div class="sceneFilterBar sidebarFilter"><input type="search" id="fileFilter" placeholder="Search levels" aria-label="Search levels"><button type="button" id="fileFilterClear" aria-label="Clear level search">Clear</button></div>
+      <small id="fileCount" aria-live="polite"></small>
+      <select id="files" size="20" autocomplete="off" aria-label="Levels"></select>
+    </aside>
+    <section>
+      <strong id="filename"></strong>
+      <button type="button" id="restore" hidden></button>
+      <div class="tools">
+        <button type="button" id="save" title="Ctrl+S">Save</button>
+        <button type="button" id="saveCopy">Save a new copy</button>
+        <button type="button" id="overview">Level overview</button>
+        <button type="button" id="undo" title="Ctrl+Z">Undo</button>
+        <button type="button" id="redo" title="Ctrl+Y">Redo</button>
+        <button type="button" id="export">Export</button>
+        <button type="button" id="find" title="Ctrl+F">Find</button>
+        <button type="button" id="check">Check level</button>
+        <button type="button" id="changes" title="What is different from the saved file or from another one" disabled>Changes</button>
+        <button type="button" id="types" title="Pictures, animations and speeds in SpongeBob.exe">Object types</button>
+        <button type="button" id="exeFiles" title="The names of sounds, movies and other files in SpongeBob.exe">Files in the EXE</button>
+        <button type="button" id="saveExe" hidden>Save the EXE</button>
+        <button type="button" id="keys" title="?">Shortcuts</button>
+        <button type="button" id="swap">Focus on the 2D viewport</button>
+      </div>
+      <div id="tagNavigator" class="tools">
+        <label for="tagTypeFilter">Browse objects</label>
+        <select id="tagTypeFilter" aria-label="Browse object type"></select>
+        <button type="button" id="tagPrevious" title="Alt+Left">Previous</button>
+        <span id="tagPosition" aria-live="polite"></span>
+        <button type="button" id="tagNext" title="Alt+Right">Next</button>
+        <button type="button" id="selectFound" title="Ctrl+A">Select all found</button>
+      </div>
+      <div id="boxes">
+        <div class="panel" id="tagBox">
+          <div class="tools">
+            <input type="search" id="tagFilter" placeholder="Search objects" aria-label="Search objects" title="Finds text in the name, type and events">
+            <button type="button" id="tagFilterClear" aria-label="Clear object search">Clear</button>
+            <select id="tags" aria-label="Object"></select>
+            <button type="button" id="add">New object</button>
+            <button type="button" id="copyOf" title="Ctrl+D">Duplicate object</button>
+            <button type="button" id="copy" title="Ctrl+C">Copy object</button>
+            <button type="button" id="paste" title="Ctrl+V">Paste object</button>
+            <button type="button" id="pasteSettings" title="Ctrl+Shift+V. Gives the selected objects the settings of the copied one, but not its name, place, size or file">Paste settings</button>
+            <button type="button" id="remove" title="Delete">Remove object</button>
+          </div>
+          <small id="tagCount" aria-live="polite"></small>
+          <div id="fields"></div>
+        </div>
+        <div class="panel" id="viewBox">
+          <div class="tools">
+            <button type="button" id="fit" title="Home">Show the whole level</button>
+            <button type="button" id="viewCenter" title="F">Centre on the object</button>
+            <button type="button" id="hideTag" title="H">Hide the object</button>
+            <button type="button" id="showTags" hidden>Show hidden objects</button>
+            <span id="layers"></span>
+          </div>
+          <div class="previewControls" aria-label="Viewport settings">
+            <label><input type="checkbox" id="animate"> Play animations</label>
+            <label>Snap to <input type="number" id="snap" min="0" step="1" value="0" title="0 turns it off"></label>
+          </div>
+          <canvas id="view" tabindex="0" aria-label="Level"></canvas>
+          <div class="previewControls" id="arrange" aria-label="Line up and repeat" hidden></div>
+          <p id="cell"></p>
+          <p id="hint">Click to select, and click again for what is behind it. Drag a selected object to move it, or anything else to move the view. Hold Shift to select more objects or drag a box around them. Scroll to zoom. The yellow arrows show where a path point leads.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+  <p id="status" role="status"></p>
+
+  <dialog id="overviewDialog">
+    <h1>Level overview</h1>
+    <p id="overviewInfo"></p>
+    <h2>Types of objects</h2>
+    <div id="overviewTypes"></div>
+    <button type="button" id="overviewClose">Close</button>
+  </dialog>
+
+  <dialog id="addDialog">
+    <h1>New object</h1>
+    <input type="search" id="addSearch" placeholder="Search types of objects" aria-label="Search types of objects">
+    <div class="chooser">
+      <select id="addList" size="16" aria-label="Types of objects"></select>
+      <div><canvas id="addPreview" width="260" height="200"></canvas><p id="addInfo"></p></div>
+    </div>
+    <div class="tools">
+      <button type="button" id="addUse">Add</button>
+      <button type="button" id="addCancel">Cancel</button>
+    </div>
+  </dialog>
+
+  <dialog id="typesDialog">
+    <h1>Object types</h1>
+    <div class="tools">
+      <input type="search" id="typeSearch" placeholder="Search names and pictures" aria-label="Search types">
+      <label class="check"><input type="checkbox" id="typeZone" checked> Only the zone of the open level</label>
+      <button type="button" id="typeNew" title="Adds a copy of this type with a name of its own to the EXE">New type from this one</button>
+      <button type="button" id="typeRemove" title="Only types that were added can be removed">Remove the type</button>
+    </div>
+    <div class="typeBox">
+      <select id="typeList" size="22" aria-label="Types of objects"></select>
+      <div>
+        <canvas id="typePreview" width="420" height="220"></canvas>
+        <div class="row"><span>Animation</span><div class="control"><select id="typeAnimation" aria-label="Animation"></select><button type="button" id="animationNew" title="Adds an animation that objects of a level can play">New animation</button><button type="button" id="animationRemove" title="Only animations that were added can be removed">Remove</button></div></div>
+        <datalist id="soundNames"></datalist>
+        <div id="typeValues"></div>
+        <div id="typeFrames"></div>
+      </div>
+    </div>
+    <p id="typeResult" role="status"></p>
+    <div class="tools">
+      <button type="button" id="typeSave">Save the EXE</button>
+      <button type="button" id="typeBack">Undo the last change</button>
+      <button type="button" id="typeUndo">Discard changes to the EXE</button>
+      <button type="button" id="typeClose">Close</button>
+    </div>
+  </dialog>
+
+  <dialog id="exeDialog">
+    <h1>Files in the EXE</h1>
+    <p>The game loads these files by name. Names of pictures and models can have 31 letters and other files 40. The EXE grows when a new name does not fit in the place of the old one.</p>
+    <div class="tools">
+      <input type="search" id="exeSearch" placeholder="Search file names" aria-label="Search file names">
+      <select id="exeKind" aria-label="Kind of file"></select>
+      <small id="exeCount"></small>
+    </div>
+    <details id="exeAdd">
+      <summary>Add a file</summary>
+      <p>The game needs to know when to use a file. A picture is added at the end of an animation, and a sound is played when an object starts an animation. For another model, copy a player in "Object types" and change the model of the copy. Movies need nothing here: write the name in a trigger of a level with the action "Play a movie".</p>
+      <div class="frame">
+        <input type="text" id="addFile" list="soundNames" spellcheck="false" placeholder="name.pcx or name.wav" aria-label="Name of the new file">
+        <select id="addFileType" aria-label="Type of object"></select>
+        <select id="addFileAnimation" aria-label="Animation"></select>
+        <button type="button" id="addFileUse">Add</button>
+      </div>
+    </details>
+    <div id="exeList"></div>
+    <p id="exeResult" role="status"></p>
+    <div class="tools">
+      <button type="button" id="exeSave">Save the EXE</button>
+      <button type="button" id="exeBack">Undo the last change</button>
+      <button type="button" id="exeUndo">Discard changes to the EXE</button>
+      <button type="button" id="exeClose">Close</button>
+    </div>
+  </dialog>
+
+  <dialog id="checkDialog">
+    <h1>Check level</h1>
+    <label class="check"><input type="checkbox" id="checkFiles"> Also list pictures that were not found</label>
+    <p id="checkResult"></p>
+    <div id="checkList"></div>
+    <div class="tools">
+      <button type="button" id="checkEvery">Check every level</button>
+      <button type="button" id="checkClose">Close</button>
+    </div>
+  </dialog>
+
+  <dialog id="findDialog">
+    <h1>Find</h1>
+    <input type="search" id="findText" placeholder="Name, type or event" aria-label="Text to find">
+    <label class="check"><input type="checkbox" id="findAll"> Search in every level in the mod folder</label>
+    <div class="replace">
+      <input type="text" id="findNew" placeholder="Replace it with" aria-label="New text">
+      <button type="button" id="findReplace">Replace</button>
+    </div>
+    <button type="button" id="findPreview">Preview replacements</button>
+    <div id="replacePreview"></div>
+    <p id="findResult"></p>
+    <div id="findList"></div>
+    <button type="button" id="findClose">Close</button>
+  </dialog>
+
+  <dialog id="keysDialog">
+    <h1>Shortcuts</h1>
+    <dl id="keysList"></dl>
+    <button type="button" id="keysClose">Close</button>
+  </dialog>
+
+  <input type="file" id="pictureFile" accept="image/*,.pcx" hidden>
+
+  <script src="GameFolder.js"></script>
+  <script src="OPKFormat.js"></script>
+  <script src="OPKProgram.js"></script>
+  <script src="OPKPictures.js"></script>
+  <script src="ImageTools.js"></script>
+  <script src="PaintTools.js"></script>
+  <script src="PicturePaint.js"></script>
+  <script src="OPKTypes.js"></script>
+  <script src="OPKView.js"></script>
+  <script src="OPKCheck.js"></script>
+  <script src="OPKFields.js"></script>
+  <script src="LevelFiles.js"></script>
+  <script src="LevelHistory.js"></script>
+  <script src="LevelFind.js"></script>
+  <script src="OPKProgramWindows.js"></script>
+  <script src="SceneEditorsUI.js"></script>
+  <script src="ArrangeTools.js"></script>
+  <script src="SidebarLists.js"></script>
+  <script src="ChangesWindow.js"></script>
+  <script src="OPKEditor.js"></script>
+</body>
+</html>

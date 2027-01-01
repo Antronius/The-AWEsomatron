@@ -217,5 +217,5 @@ const ModelTexture = (() => {
     return image;
   }
 
-  return { version: 50, unpackBink, unpackBlocks, unpackRaw };
+  return { version: 56, unpackBink, unpackBlocks, unpackRaw };
 })();

@@ -245,5 +245,5 @@ const ModelGLB = (() => {
     return scene;
   }
 
-  return { version: 50, isGLB, write, read, mixed, AXES };
+  return { version: 56, isGLB, write, read, mixed, AXES };
 })();

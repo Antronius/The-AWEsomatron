@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Definition Editor</title>
+  <link rel="stylesheet" href="Styles.css">
+  <link rel="stylesheet" href="SceneEditorsBase.css">
+  <link rel="stylesheet" href="SceneEditorsShared.css">
+  <link rel="stylesheet" href="SidebarLists.css">
+  <link rel="stylesheet" href="LevelEditor.css">
+  <link rel="stylesheet" href="DefinitionEditor.css">
+</head>
+<body>
+  <h1>Definition Editor</h1>
+  <a href="Editor.html">Back to the AWEsomatron</a>
+  <main>
+    <aside>
+      <button type="button" id="create">New definition</button>
+      <button type="button" id="duplicate">New definition from duplicate</button>
+      <button type="button" id="refresh" title="Look for new and changed files in the mod folder">Refresh</button>
+      <button type="button" id="reload">Reload from disk</button>
+      <div class="sceneFilterBar sidebarFilter"><input type="search" id="fileFilter" placeholder="Search definitions" aria-label="Search definitions" title="Finds the name, folder and type"><button type="button" id="fileFilterClear" aria-label="Clear definition search">Clear</button></div>
+      <select id="kindFilter" aria-label="Type of object"></select>
+      <small id="fileCount" aria-live="polite"></small>
+      <select id="files" size="20" autocomplete="off" aria-label="Definitions"></select>
+    </aside>
+    <section>
+      <strong id="filename"></strong>
+      <button type="button" id="restore" hidden></button>
+      <div class="tools">
+        <button type="button" id="save" title="Ctrl+S">Save</button>
+        <button type="button" id="undo" title="Ctrl+Z">Undo</button>
+        <button type="button" id="redo" title="Ctrl+Y">Redo</button>
+        <button type="button" id="export">Export</button>
+        <button type="button" id="find" title="Ctrl+F">Find</button>
+        <button type="button" id="check">Check definition</button>
+        <button type="button" id="used">Where it is used</button>
+        <button type="button" id="placed" title="The game does not read the definition again for objects that are already in a level">Update placed objects</button>
+        <button type="button" id="keys" title="?">Shortcuts</button>
+      </div>
+      <div id="boxes">
+        <div class="panel" id="tagBox">
+          <div class="tools">
+            <label class="check"><input type="checkbox" id="asText"> Edit as text</label>
+            <input type="search" id="tagFilter" placeholder="Search properties" aria-label="Search properties">
+            <button type="button" id="tagFilterClear" aria-label="Clear property search">Clear</button>
+          </div>
+          <small id="tagCount" aria-live="polite"></small>
+          <div id="fields"></div>
+          <textarea id="text" wrap="off" spellcheck="false" aria-label="Text of the definition" hidden></textarea>
+        </div>
+        <div class="panel" id="viewBox">
+          <div class="previewControls" aria-label="Preview settings">
+            <label><input type="checkbox" id="animate"> Play animation</label>
+            <select id="animation" aria-label="Animation"></select>
+          </div>
+          <canvas id="view" width="640" height="480" aria-label="Preview"></canvas>
+          <p id="cell"></p>
+          <p id="hint">Drag to turn a model. The game reads a definition when it makes an object, such as a bullet or an item that drops. Objects that are already in a level keep their own values. Use "Update placed objects" to change those too.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+  <p id="status" role="status"></p>
+
+  <dialog id="createDialog">
+    <h1>New definition</h1>
+    <label>Type of object <select id="createKind"></select></label>
+    <label>Folder in DEF <input type="text" id="createFolder" list="createFolders" spellcheck="false" autocomplete="off"></label>
+    <datalist id="createFolders"></datalist>
+    <label>Name <input type="text" id="createName" spellcheck="false" autocomplete="off"></label>
+    <p id="createInfo"></p>
+    <div class="tools">
+      <button type="button" id="createUse">Create</button>
+      <button type="button" id="createCancel">Cancel</button>
+    </div>
+  </dialog>
+
+  <dialog id="usedDialog">
+    <h1 id="usedTitle"></h1>
+    <p id="usedResult"></p>
+    <div id="usedList"></div>
+    <button type="button" id="usedClose">Close</button>
+  </dialog>
+
+  <dialog id="placedDialog">
+    <h1>Update placed objects</h1>
+    <p>Choose what to change in the objects that are already in the levels. Their place, size and tag stay the same.</p>
+    <p id="placedResult"></p>
+    <div id="placedList"></div>
+    <div class="tools">
+      <button type="button" id="placedUse">Change the levels</button>
+      <button type="button" id="placedClose">Close</button>
+    </div>
+  </dialog>
+
+  <dialog id="fileDialog">
+    <h1 id="fileTitle"></h1>
+    <input type="search" id="fileSearch" placeholder="Search" aria-label="Search files">
+    <div class="chooser">
+      <select id="fileList" size="16" aria-label="Files"></select>
+      <div><canvas id="filePreview" width="260" height="200"></canvas></div>
+    </div>
+    <div class="tools">
+      <button type="button" id="fileUse">Use this file</button>
+      <button type="button" id="fileCancel">Cancel</button>
+    </div>
+  </dialog>
+
+  <dialog id="pictureDialog">
+    <h1 id="pictureTitle"></h1>
+    <canvas id="picture" width="600" height="450"></canvas>
+    <p id="pictureInfo"></p>
+    <button type="button" id="pictureClose">Close</button>
+  </dialog>
+
+  <dialog id="checkDialog">
+    <h1>Check definition</h1>
+    <label class="check"><input type="checkbox" id="checkFiles"> Also list files that are not in the mod folder</label>
+    <p id="checkResult"></p>
+    <div id="checkList"></div>
+    <div class="tools">
+      <button type="button" id="checkEvery">Check every definition</button>
+      <button type="button" id="checkClose">Close</button>
+    </div>
+  </dialog>
+
+  <dialog id="findDialog">
+    <h1>Find</h1>
+    <input type="search" id="findText" placeholder="File name, tag, script or other text" aria-label="Text to find">
+    <label class="check"><input type="checkbox" id="findAll"> Search in every definition in the mod folder</label>
+    <div class="replace">
+      <input type="text" id="findNew" placeholder="Replace it with" aria-label="New text">
+      <button type="button" id="findReplace">Replace</button>
+    </div>
+    <button type="button" id="findPreview">Preview replacements</button>
+    <div id="replacePreview"></div>
+    <p id="findResult"></p>
+    <div id="findList"></div>
+    <button type="button" id="findClose">Close</button>
+  </dialog>
+
+  <dialog id="keysDialog">
+    <h1>Shortcuts</h1>
+    <dl id="keysList"></dl>
+    <button type="button" id="keysClose">Close</button>
+  </dialog>
+
+  <dialog id="stepDialog">
+    <h1 id="stepTitle"></h1>
+    <input type="search" id="stepSearch" placeholder="Search" aria-label="Search">
+    <select id="stepList" size="10" aria-label="Choices"></select>
+    <p id="stepAbout"></p>
+    <div id="stepArgs"></div>
+    <div id="stepLogic" class="tools" hidden>
+      <label class="check"><input type="checkbox" id="stepNot"> Only when this is not true</label>
+      <label class="check">Combine <select id="stepJoin"><option value="and">All must be true</option><option value="or">One is enough</option></select></label>
+    </div>
+    <p id="stepPreview"></p>
+    <div class="tools">
+      <button type="button" id="stepAdd">Add</button>
+      <button type="button" id="stepCancel">Cancel</button>
+    </div>
+  </dialog>
+
+  <script src="GameFolder.js"></script>
+  <script src="ModelOodle.js"></script>
+  <script src="ModelGranny2.js"></script>
+  <script src="ModelTexture.js"></script>
+  <script src="ModelMath.js"></script>
+  <script src="ModelGranny1.js"></script>
+  <script src="ModelImage.js"></script>
+  <script src="ModelFiles.js"></script>
+  <script src="ModelScene.js"></script>
+  <script src="SceneMeshes.js"></script>
+  <script src="SceneAnimation.js"></script>
+  <script src="SceneScript.js"></script>
+  <script src="ScriptNighty.js"></script>
+  <script src="ScriptCommands.js"></script>
+  <script src="ScriptDialogs.js"></script>
+  <script src="LevelFormat.js"></script>
+  <script src="DefinitionFormat.js"></script>
+  <script src="LevelWorld.js"></script>
+  <script src="LevelFields.js"></script>
+  <script src="LevelFiles.js"></script>
+  <script src="LevelFind.js"></script>
+  <script src="DefinitionCheck.js"></script>
+  <script src="DefinitionPlaces.js"></script>
+  <script src="SceneEditorsUI.js"></script>
+  <script src="SidebarLists.js"></script>
+  <script src="DefinitionEditor.js"></script>
+</body>
+</html>

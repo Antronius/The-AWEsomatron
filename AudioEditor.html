@@ -12,6 +12,12 @@
     #view { min-height: 50vh; padding: 10px; border: 1px solid rgb(50, 50, 50); border-radius: 10px; background-color: rgb(40, 40, 40); }
     #player { width: 100%; }
     #picture { max-width: 100%; }
+    #sound[hidden] { display: none; }
+    #wave { display: block; width: 100%; height: 160px; margin: 10px 0; border-radius: 6px; background-color: rgb(28, 28, 28); cursor: text; touch-action: none; }
+    #sound .tools { margin: 8px 0; align-items: center; }
+    #sound input[type="range"] { width: 100%; padding: 0; }
+    #sound select { padding: 5px; }
+    #sound input { box-sizing: border-box; width: 90px; padding: 5px; }
   </style>
   <link rel="stylesheet" href="SidebarLists.css">
 </head>
@@ -20,20 +26,23 @@
   <a href="Editor.html">Back to the AWEsomatron</a>
   <main>
     <aside>
-      <button type="button" data-new="wav">Import WAV/OGG/MP3 as WAV</button>
-      <button type="button" data-new="sbv">Import WAV/OGG/MP3 as SBV</button>
-      <button type="button" data-new="rav">Import WAV/OGG/MP3 as RAV</button>
-      <button type="button" data-new="omt">New OMT</button>
-      <button type="button" id="refresh">Refresh</button>
+      <div class="importRow"><button type="button" id="import" title="Makes a new file from a WAV, OGG or MP3">Import a sound as</button><select id="importKind" aria-label="Kind of the new file"></select></div>
+      <button type="button" id="newOmt">New OMT</button>
+      <button type="button" id="refresh" title="Look for new and changed files in the mod folder">Refresh</button>
+      <button type="button" id="reload">Reload from disk</button>
       <div class="sidebarFilter"><input type="search" id="fileFilter" placeholder="Search audio" aria-label="Search audio"><button type="button" data-clear-sidebar="fileFilter" aria-label="Clear search">Clear</button></div>
-      <select id="files" size="20"></select>
+      <select id="kindFilter" aria-label="Kind of sounds"></select>
+      <select id="files" size="20" aria-label="Files"></select>
+      <span id="fileCount"></span>
     </aside>
     <section>
       <strong id="filename"></strong>
       <div id="tools" class="tools">
         <button type="button" id="replace">Replace</button>
         <button type="button" id="add">Add file to OMT</button>
-        <button type="button" id="save">Save</button>
+        <button type="button" id="save" title="Ctrl+S">Save</button>
+        <button type="button" id="undo" title="Ctrl+Z">Undo</button>
+        <button type="button" id="redo" title="Ctrl+Y">Redo</button>
         <button type="button" id="saveAs">Save as</button>
         <button type="button" id="export">Export</button>
         <button type="button" id="exportEntry">Export tab</button>
@@ -47,6 +56,49 @@
         <div id="tabs" role="tablist"></div>
         <p id="info"></p>
         <audio id="player" controls></audio>
+        <div id="sound" hidden>
+          <canvas id="wave" title="Drag to select a part, and hold Shift and click to change where it ends. Click to play from there. Scroll to zoom."></canvas>
+          <input type="range" id="wavePlace" min="0" max="1000" step="any" value="0" aria-label="Shown part of the sound" hidden>
+          <div class="tools">
+            <label>From <input type="number" id="from" min="0" step="0.01"></label>
+            <label>To <input type="number" id="to" min="0" step="0.01"> seconds</label>
+            <button type="button" id="playPart">Play the selection</button>
+            <button type="button" id="selectNone">Select nothing</button>
+            <button type="button" id="selectAll" title="Ctrl+A">Select all</button>
+            <button type="button" id="waveIn">Zoom in</button>
+            <button type="button" id="waveOut">Zoom out</button>
+          </div>
+          <div class="tools">
+            <button type="button" id="copyPart" title="Ctrl+C. You can also paste it in another sound.">Copy</button>
+            <button type="button" id="pastePart" title="Ctrl+V. It takes the place of the selection, or goes in at the white line.">Paste</button>
+            <button type="button" id="mixPart" title="Plays the copied sound at the same time, from the start of the selection or from the white line.">Mix with the copied sound</button>
+            <button type="button" id="mixFile" title="Plays another file at the same time, from the start of the selection or from the white line.">Mix with a file</button>
+            <small id="copiedSound"></small>
+          </div>
+          <div class="tools">
+            <button type="button" data-part="keep" title="Removes everything before and after the selection">Keep only the selection</button>
+            <button type="button" data-part="remove">Cut out the selection</button>
+            <button type="button" data-part="fadeIn" title="From silent to its own volume">Fade in</button>
+            <button type="button" data-part="fadeOut" title="From its own volume to silent">Fade out</button>
+          </div>
+          <div class="tools">
+            <button type="button" data-volume="0.75">Quieter</button>
+            <button type="button" data-volume="1.3333">Louder</button>
+            <button type="button" data-volume="1000" title="As loud as it can be without distortion">Loudest</button>
+            <small id="volumeOf"></small>
+          </div>
+          <form class="tools" id="effectForm" novalidate>
+            <label>Effect <select id="effect"></select></label>
+            <span id="effectValues"></span>
+            <button type="submit" id="effectUse">Use</button>
+          </form>
+          <form class="tools" id="formatForm" novalidate>
+            <label>Quality <select id="soundRate" aria-label="Samples each second"></select></label>
+            <select id="soundChannels" aria-label="Channels"><option value="1">Mono</option><option value="2">Stereo</option></select>
+            <select id="soundBits" aria-label="Bits"><option value="8">8-bit</option><option value="16">16-bit</option></select>
+            <button type="submit" id="formatUse">Change the quality</button>
+          </form>
+        </div>
         <canvas id="picture"></canvas>
       </div>
     </section>
@@ -56,11 +108,16 @@
 
   <script src="GameFolder.js"></script>
   <script src="MediaEditorTools.js"></script>
+  <script src="SoundTools.js"></script>
   <script>
 const $ = id => document.getElementById(id);
-const TYPES = /\.(wav|rav|sbv|omt)$/i;
+const TYPES = /\.(wav|rav|sbv|cav|omt)$/i;
 const AUDIO = '.mp3,.wav,.ogg';
-let folder = null, files = [], file = null, dirty = false, selected = -1, tab = 0, url = '';
+let folder = null, files = [], file = null, dirty = false, selected = -1, tab = 0, opening = 0, url = '';
+// The sound that is shown, with the selected part in frames and where "Play the selection" stops.
+let sound = null, part = null, stopAt = null;
+// The shown frames, or null for the whole sound, and the sound that was copied.
+let shown = null, shownOf = '', copied = null;
 
 const extensionOf = name => name.split('.').pop().toLowerCase();
 const status = message => { $('status').textContent = message; };
@@ -144,6 +201,8 @@ function encodeCanvas(image, old, attr) {
   if (w * size > 65000) throw new Error('This image is too wide for an OMT canvas.');
   let key = head && head.depth === depth ? head.key : null;
   if (key === null && data.some((c, i) => i % 4 === 3 && c < 128)) key = depth === 16 ? 0x781f : 0xff00ff;
+  // In a picture with transparency, a solid pixel in the see-through colour is moved one shade so it stays solid.
+  const seeThrough = key !== null && data.some((c, i) => i % 4 === 3 && c < 128);
   const out = [...codes('OmCv'), ...(old ? old.subarray(4, 8) : attr), ...codes('OmGW'), ...be(w, 2), ...be(h, 2), ...be(depth, 2),
     depth === 16 ? 1 : 2, 1, ...be(w * size, 2), ...(key === null ? [0, 0] : [0, 1, ...be(key, 4)]), 0, 0];
   const rows = [];
@@ -151,7 +210,8 @@ function encodeCanvas(image, old, attr) {
     const units = Array.from({ length: w }, (_, x) => {
       const i = 4 * (y * w + x), r = data[i], g = data[i + 1], b = data[i + 2];
       if (key !== null && data[i + 3] < 128) return key;
-      return depth === 16 ? ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3) : ((r << 16) | (g << 8) | b) >>> 0;
+      const value = depth === 16 ? ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3) : ((r << 16) | (g << 8) | b) >>> 0;
+      return seeThrough && value === key ? (value ^ 1) >>> 0 : value;
     });
     const row = [];
     const control = c => { for (let i = 0; i < size; i++) row.push((c >> 8 * i) & 255); };
@@ -224,7 +284,8 @@ function buildOMT({ groups, tail }) {
 }
 
 
-function register(omt, id) {
+// Gives false when the list of the OMT is not as expected. It is left as it was then.
+function register(omt, ids, id) {
   let group = omt.groups.find(g => g.type === 'mCTy');
   if (!group) omt.groups.unshift(group = { type: 'mCTy', entries: [] });
   if (!group.entries.length) group.entries.push({ id: 0xfffff752, name: '', offset: Number.MAX_SAFE_INTEGER, data: Uint8Array.from([0, 5, 0, 0, 0, 0]) });
@@ -232,28 +293,21 @@ function register(omt, id) {
   let data = Array.from(entry.data);
   let at = text(entry.data).indexOf('Wave');
   if (at < 0) {
+    if (ids.length) return false;
     at = data.length;
     data.splice(2, 4, ...be(viewOf(entry.data).getUint32(2) + 1, 4));
     data.push(...codes('Wave'), 0, 1, 0, 0, 0, 0, 0, 0);
   }
-  const count = viewOf(Uint8Array.from(data)).getUint32(at + 8);
-  data.splice(at + 12 + count * 9, 0, ...be(id, 4), 0, 0, 1, 0, 0);
+  const v = viewOf(Uint8Array.from(data)), count = v.getUint32(at + 8), end = at + 12 + count * 9;
+  if (count !== ids.length || end > data.length) return false;
+  for (let p = at + 12; p < end; p += 9) if (!ids.includes(v.getUint32(p))) return false;
+  data.splice(end, 0, ...be(id, 4), ...count ? data.slice(end - 5, end) : [0, 0, 1, 0, 0]);
   data.splice(at + 8, 4, ...be(count + 1, 4));
   entry.data = Uint8Array.from(data);
+  return true;
 }
 
-function wavInfo(b) {
-  if (text(b.subarray(0, 4)) !== 'RIFF' || text(b.subarray(8, 12)) !== 'WAVE') return null;
-  const v = viewOf(b);
-  for (let at = 12; at + 8 <= b.length;) {
-    const size = v.getUint32(at + 4, true);
-    if (text(b.subarray(at, at + 4)) === 'fmt ') {
-      return { format: v.getUint16(at + 8, true), channels: v.getUint16(at + 10, true), rate: v.getUint32(at + 12, true), bits: v.getUint16(at + 22, true) };
-    }
-    at += 8 + size + (size & 1);
-  }
-  return null;
-}
+const wavInfo = SoundTools.info;
 
 async function toWav(bytes, target) {
   const source = wavInfo(bytes);
@@ -294,9 +348,14 @@ function render() {
   const item = list[tab];
   const bytes = omt ? item?.entry.data : file?.bytes;
   $('filename').textContent = file ? file.name + (dirty ? ' (unsaved)' : '') : '';
+  $('filename').title = file?.path ?? '';
+  GameFolder.opened(file?.path, dirty, Boolean(file?.handle));
   $('replace').disabled = !bytes;
   $('save').disabled = $('export').disabled = !file;
   $('saveAs').disabled = !file;
+  $('reload').disabled = selected < 0 || !file;
+  $('undo').disabled = !file?.past.length;
+  $('redo').disabled = !file?.future.length;
   $('renameTab').disabled = $('removeTab').disabled = !item;
   $('add').hidden = $('exportEntry').hidden = !omt;
   $('exportAll').hidden = !omt;
@@ -308,8 +367,8 @@ function render() {
     button.type = 'button';
     button.role = 'tab';
     button.ariaSelected = i === tab;
-    button.textContent = entry.name || `${type} ${entry.id}`;
-    button.onclick = () => { tab = i; render(); };
+    button.textContent = entry.name || `${type} ${entry.id | 0}`;
+    button.onclick = () => { tab = i; part = null; render(); };
     return button;
   }));
   if (url) URL.revokeObjectURL(url);
@@ -317,7 +376,9 @@ function render() {
   const player = $('player'), picture = $('picture');
   player.removeAttribute('src');
   player.load();
-  player.hidden = picture.hidden = true;
+  player.hidden = picture.hidden = $('sound').hidden = true;
+  sound = null;
+  stopAt = null;
   $('info').textContent = !file ? 'Choose a file from the list or import one.' : omt && !item ? 'This OMT is empty. Add a file to it.' : '';
   if (!bytes) return;
   const wav = wavInfo(bytes);
@@ -326,7 +387,8 @@ function render() {
       url = URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }));
       player.src = url;
       player.hidden = false;
-      $('info').textContent = `${wav.rate} Hz, ${wav.channels === 1 ? 'mono' : 'stereo'}, ${wav.bits}-bit`;
+      $('info').textContent = `${wav.seconds.toFixed(2)} seconds, ${wav.rate} Hz, ${wav.channels === 1 ? 'mono' : 'stereo'}, ${wav.bits}-bit`;
+      showSound(bytes);
     } else if (item?.type === 'Canv') {
       const image = decodeCanvas(bytes);
       picture.width = image.width;
@@ -341,12 +403,256 @@ function render() {
   }
 }
 
-function pickFile(accept, action) {
+// Sounds that are packed are unpacked when they are changed, so they have no drawing until then.
+function showSound(bytes) {
+  sound = SoundTools.read(bytes);
+  if (!sound || !sound.samples.length) sound = null;
+  $('sound').hidden = !sound;
+  if (!sound) return;
+  const frames = SoundTools.framesIn(sound), name = `${file.path} ${file.omt ? tab : ''}`;
+  if (part && part.from >= frames) part = null;
+  if (part) part.to = Math.min(part.to, frames);
+  if (shownOf !== name || shown && shown.to > frames) shown = null;
+  shownOf = name;
+  showFormat();
+  showPart();
+}
+
+function showPart() {
+  const seconds = frame => (frame / sound.rate).toFixed(3), whole = part && part.from === 0 && part.to === SoundTools.framesIn(sound);
+  $('from').value = part ? seconds(part.from) : '';
+  $('to').value = part ? seconds(part.to) : '';
+  $('playPart').disabled = $('selectNone').disabled = $('copyPart').disabled = !part;
+  $('selectAll').disabled = Boolean(whole);
+  $('pastePart').disabled = $('mixPart').disabled = !copied;
+  $('copiedSound').textContent = copied ? `Copied ${(SoundTools.framesIn(copied) / copied.rate).toFixed(2)} seconds` : '';
+  document.querySelectorAll('[data-part]').forEach(button => { button.disabled = !part || whole && ['keep', 'remove'].includes(button.dataset.part); });
+  $('volumeOf').textContent = part ? 'Changes only the selection' : 'Changes the whole sound';
+  drawWave();
+}
+
+const shownPart = () => shown ?? { from: 0, to: SoundTools.framesIn(sound) };
+
+function zoomWave(times, middle) {
+  if (!sound) return;
+  const frames = SoundTools.framesIn(sound), { from, to } = shownPart(), long = Math.min(frames, Math.max(200, Math.round((to - from) * times))), centre = middle ?? (part ? (part.from + part.to) / 2 : (from + to) / 2), start = Math.round(Math.max(0, Math.min(frames - long, middle === undefined ? centre - long / 2 : centre - (centre - from) * long / (to - from))));
+  shown = long >= frames ? null : { from: start, to: start + long };
+  drawWave();
+}
+
+let outline = null;
+function drawWave() {
+  if (!sound) return;
+  const canvas = $('wave'), width = Math.max(1, Math.round(canvas.clientWidth * devicePixelRatio)), height = Math.max(1, Math.round(canvas.clientHeight * devicePixelRatio)), context = canvas.getContext('2d'), { from: first, to: last } = shownPart(), frames = last - first, placeOf = frame => (frame - first) / frames * width;
+  if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
+  if (outline?.sound !== sound || outline.lows.length !== width || outline.first !== first || outline.last !== last) outline = { sound, first, last, ...SoundTools.outline(sound, width, first, last) };
+  const all = SoundTools.framesIn(sound), bar = $('wavePlace');
+  bar.hidden = !shown;
+  bar.max = Math.max(1, all - frames);
+  bar.value = first;
+  $('waveOut').disabled = !shown;
+  $('waveIn').disabled = frames <= 200;
+  context.clearRect(0, 0, width, height);
+  if (part) {
+    context.fillStyle = 'rgb(60, 80, 110)';
+    context.fillRect(placeOf(part.from), 0, Math.max(1, (part.to - part.from) / frames * width), height);
+  }
+  context.fillStyle = 'rgb(150, 200, 255)';
+  outline.lows.forEach((low, x) => context.fillRect(x, (1 - outline.highs[x]) * height / 2, 1, Math.max(1, (outline.highs[x] - low) * height / 2)));
+  const now = $('player').currentTime * sound.rate;
+  if (now) {
+    context.fillStyle = 'white';
+    context.fillRect(now >= all ? width - 2 : placeOf(now), 0, 2, height);
+  }
+}
+
+// Follows the sound while it plays.
+function followSound() {
+  const player = $('player');
+  if (stopAt !== null && player.currentTime >= stopAt) {
+    stopAt = null;
+    player.pause();
+  }
+  drawWave();
+  if (!player.paused) requestAnimationFrame(followSound);
+}
+
+function choosePart(from, to) {
+  const frames = SoundTools.framesIn(sound), [first, last] = [from, to].map(frame => Math.max(0, Math.min(frames, Math.round(frame)))).sort((a, b) => a - b);
+  part = last > first ? { from: first, to: last } : null;
+  showPart();
+}
+
+function typePart() {
+  if (!sound) return;
+  const from = $('from').value === '' ? 0 : Number($('from').value), to = $('to').value === '' ? Infinity : Number($('to').value);
+  if (to <= from) {
+    status('"To" must be later than "From".');
+    return showPart();
+  }
+  choosePart(from * sound.rate, Math.min(to * sound.rate, SoundTools.framesIn(sound)));
+}
+
+function startDrag(event) {
+  if (event.button || !sound) return;
+  const canvas = $('wave'), box = canvas.getBoundingClientRect(), { from: first, to: last } = shownPart(), frameAt = ({ clientX }) => first + Math.max(0, Math.min(1, (clientX - box.left) / box.width)) * (last - first), extend = event.shiftKey && part, start = !extend ? frameAt(event) : Math.abs(frameAt(event) - part.from) < Math.abs(frameAt(event) - part.to) ? part.to : part.from;
+  let moved = Boolean(extend);
+  if (extend) choosePart(start, frameAt(event));
+  canvas.setPointerCapture(event.pointerId);
+  canvas.onpointermove = move => {
+    moved ||= Math.abs(move.clientX - event.clientX) > 3;
+    if (moved && sound) choosePart(start, frameAt(move));
+  };
+  canvas.onpointerup = canvas.onpointercancel = () => {
+    canvas.onpointermove = canvas.onpointerup = canvas.onpointercancel = null;
+    if (moved || !sound) return;
+    stopAt = null;
+    $('player').currentTime = start / sound.rate;
+    drawWave();
+  };
+}
+
+function playPart() {
+  if (!part) return;
+  const player = $('player');
+  player.currentTime = part.from / sound.rate;
+  stopAt = part.to / sound.rate;
+  player.play().catch(error => status(error.message));
+}
+
+// Puts a changed sound in the place of the old one.
+function changeSound(next, message, keepPart) {
+  const bytes = SoundTools.write(next), item = file.omt ? entries()[tab] : null;
+  if (item) item.entry.data = bytes;
+  else file.bytes = bytes;
+  if (!keepPart) part = null;
+  changed();
+  status(`${message} It is not saved yet.`);
+}
+
+// Long music takes some time, so the page shows a text first. "change" gives the new sound, or null when there is nothing to do.
+async function work(change, message, keepPart = false) {
+  const before = sound;
+  if (!before || working) return;
+  working = true;
+  status('Working...');
+  $('sound').inert = true;
+  try {
+    await new Promise(resolve => setTimeout(resolve, 20));
+    const next = await change(before);
+    if (sound !== before) return status('Not changed, because another sound was opened.');
+    if (next) changeSound(next, message, keepPart);
+  } catch (error) {
+    status(error.message);
+  } finally {
+    working = false;
+    $('sound').inert = false;
+  }
+}
+let working = false;
+
+// Where something is put in: the selection, or else the white line.
+function target() {
+  if (part) return part;
+  const at = Math.max(0, Math.min(SoundTools.framesIn(sound), Math.round($('player').currentTime * sound.rate)));
+  return { from: at, to: at };
+}
+
+function copyPart() {
+  if (!part || !sound) return;
+  copied = SoundTools.keep(sound, part.from, part.to);
+  showPart();
+  status('Copied. You can paste it in this sound or in another one.');
+}
+
+function pastePart() {
+  if (!copied || !sound) return;
+  const { from, to } = target();
+  work(now => SoundTools.insert(now, from, to, copied), to > from ? 'Pasted over the selection.' : 'Pasted.');
+}
+
+function mixWith(other) {
+  const { from } = target();
+  work(now => SoundTools.mix(now, from, other), 'Mixed the two sounds.');
+}
+
+// Every effect with its values: [key, name, { value, min, max, step }].
+const EFFECTS = {
+  speed: ['Faster or slower (also higher or lower)', [['times', 'Speed in %', { value: 125, min: 10, max: 400 }]], (now, from, to, { times }) => SoundTools.speed(now, from, to, times / 100)],
+  tempo: ['Faster or slower with the same pitch', [['times', 'Speed in %', { value: 125, min: 25, max: 400 }]], (now, from, to, { times }) => SoundTools.tempo(now, from, to, times / 100)],
+  pitch: ['Higher or lower voice', [['tones', 'Half tones', { value: 4, min: -24, max: 24 }]], (now, from, to, { tones }) => SoundTools.pitch(now, from, to, tones)],
+  volume: ['Volume', [['times', 'Volume in %', { value: 50, min: 0, max: 1000 }]], (now, from, to, { times }) => SoundTools.volume(now, from, to, times / 100)],
+  echo: ['Echo', [['seconds', 'Seconds between', { value: 0.25, min: 0.01, max: 5, step: 0.01 }], ['strength', 'Strength in %', { value: 40, min: 1, max: 90 }]], (now, from, to, { seconds, strength }) => SoundTools.echo(now, from, to, seconds, strength / 100)],
+  muffle: ['Behind a wall or under water', [['hertz', 'Highest tone in Hz', { value: 900, min: 50, max: 20000 }]], (now, from, to, { hertz }) => SoundTools.muffle(now, from, to, hertz)],
+  phone: ['Telephone or radio', [], (now, from, to) => SoundTools.phone(now, from, to)],
+  reverse: ['Backwards', [], (now, from, to) => SoundTools.reverse(now, from, to)],
+  silence: ['Add silence', [['seconds', 'Seconds', { value: 0.5, min: 0.01, max: 60, step: 0.01 }]], (now, from, to, { seconds }) => SoundTools.silence(now, from, seconds)],
+  trim: ['Cut off silence at the start and end', [], now => {
+    const found = SoundTools.heard(now);
+    return found && (found.from || found.to < SoundTools.framesIn(now)) ? SoundTools.keep(now, found.from, found.to) : null;
+  }]
+};
+
+function showEffect() {
+  $('effectValues').replaceChildren(...EFFECTS[$('effect').value][1].map(([key, name, options]) => {
+    const label = document.createElement('label'), input = Object.assign(document.createElement('input'), { type: 'number', name: key, step: 1, ...options });
+    label.append(`${name} `, input, ' ');
+    return label;
+  }));
+}
+
+function useEffect(event) {
+  event.preventDefault();
+  if (!sound) return;
+  const name = $('effect').value, [title, , change] = EFFECTS[name], inputs = [...$('effectValues').querySelectorAll('input')], wrong = inputs.find(input => input.value === '' || Number(input.value) < Number(input.min) || Number(input.value) > Number(input.max));
+  if (wrong) return status(`Use a number from ${wrong.min} to ${wrong.max}.`);
+  const values = Object.fromEntries(inputs.map(input => [input.name, Number(input.value)])), { from, to } = name === 'silence' ? target() : part ?? { from: 0, to: SoundTools.framesIn(sound) };
+  work(now => {
+    const next = change(now, from, to, values);
+    if (!next) status(name === 'volume' ? 'It is already as loud as it can be.' : 'There is nothing to cut off.');
+    return next;
+  }, `${title}: done.`, ['volume', 'muffle', 'phone', 'reverse', 'pitch'].includes(name));
+}
+
+function showFormat() {
+  const rates = [...new Set([8000, 11025, 16000, 22050, 32000, 44100, 48000, sound.rate])].sort((a, b) => a - b), bits = $('soundBits');
+  $('soundRate').replaceChildren(...rates.map(rate => new Option(`${rate} Hz`, rate)));
+  $('soundRate').value = sound.rate;
+  $('soundChannels').value = Math.min(2, sound.channels);
+  bits.querySelector('[data-own]')?.remove();
+  if (![8, 16].includes(sound.bits)) {
+    const own = new Option(`${sound.bits}-bit`, sound.bits);
+    own.dataset.own = '';
+    bits.append(own);
+  }
+  bits.value = sound.bits;
+}
+
+function changeFormat(event) {
+  event.preventDefault();
+  if (!sound) return;
+  const [rate, channels, bits] = ['soundRate', 'soundChannels', 'soundBits'].map(id => Number($(id).value));
+  if (rate === sound.rate && channels === sound.channels && bits === sound.bits) return status('The sound already has this quality.');
+  work(now => SoundTools.convert(now, { rate, channels, bits }), 'Changed the quality.');
+}
+
+function changePart(action) {
+  if (!part || !sound) return;
+  const messages = { keep: 'Kept only the selection.', remove: 'Cut out the selection.', fadeIn: 'The selection fades in.', fadeOut: 'The selection fades out.' };
+  changeSound(SoundTools[action](sound, part.from, part.to), messages[action], action.startsWith('fade'));
+}
+
+function changeVolume(times) {
+  if (!sound) return;
+  const { from, to } = part ?? { from: 0, to: SoundTools.framesIn(sound) }, next = SoundTools.volume(sound, from, to, times);
+  if (!next) return status('It is already as loud as it can be.');
+  changeSound(next, times > 1 ? 'Made it louder.' : 'Made it quieter.', true);
+}
+
+// Gives a file that the user picks to "action", or the one that was already dropped on the page.
+function pickFile(accept, action, dropped) {
   const picker = $('picker');
-  picker.value = '';
-  picker.accept = accept;
-  picker.onchange = async () => {
-    const source = picker.files[0];
+  const use = async source => {
     if (!source) return;
     try {
       const ext = extensionOf(source.name);
@@ -357,16 +663,29 @@ function pickFile(accept, action) {
       status(`Couldn't use that file: ${error.message}`);
     }
   };
+  if (dropped) return use(dropped);
+  picker.value = '';
+  picker.accept = accept;
+  picker.onchange = () => use(picker.files[0]);
   picker.click();
 }
 
 function changed() {
+  MediaEditorTools.keepChange(file);
   dirty = true;
   status('Unsaved changes');
   render();
 }
 
-function replaceFile() {
+function stepHistory(redo) {
+  if (!file || !MediaEditorTools.step(file, redo)) return;
+  dirty = file.now !== file.saved;
+  part = null;
+  status(dirty ? 'Unsaved changes' : 'No unsaved changes');
+  render();
+}
+
+function replaceFile(dropped) {
   const current = file, item = file.omt ? entries()[tab] : null;
   const old = item ? item.entry.data : file.bytes;
   const canvas = item?.type === 'Canv';
@@ -380,31 +699,33 @@ function replaceFile() {
       context.drawImage(bitmap, 0, 0);
       result = encodeCanvas(context.getImageData(0, 0, bitmap.width, bitmap.height), old);
     }
-    if (file !== current) return;
+    if (file !== current) return status('Nothing was replaced.');
+    part = null;
     if (item) item.entry.data = result;
     else current.bytes = result;
     changed();
-  });
+  }, dropped);
 }
 
-function addEntry() {
+function addEntry(dropped) {
   const current = file;
   pickFile(AUDIO, async (bytes, base) => {
     const data = await toWav(bytes);
-    const name = prompt('Name inside the OMT:', base)?.trim().slice(0, 255);
+    const name = MediaEditorTools.askName(base, entries().filter(item => item.type === 'Wave').map(item => item.entry));
     if (!name || file !== current) return status('Nothing was added.');
-    if (entries().some(item => item.entry.name.toLowerCase() === name.toLowerCase())) throw new Error(`${name} is already in this OMT.`);
     let group = current.omt.groups.find(g => g.type === 'Wave');
     if (!group) {
       group = { type: 'Wave', entries: [] };
       current.omt.groups.splice(current.omt.groups.findIndex(g => g.type === '0HDR'), 0, group);
     }
-    const id = Math.max(-1, ...group.entries.map(e => e.id)) + 1;
+    // The numbers can be negative.
+    const ids = group.entries.map(e => e.id >>> 0), id = Math.max(-1, ...ids.map(n => n | 0)) + 1;
     group.entries.push({ id, name, data, offset: Number.MAX_SAFE_INTEGER });
-    register(current.omt, id);
+    const registered = register(current.omt, ids, id);
     tab = entries().findIndex(item => item.entry.data === data);
     changed();
-  });
+    if (!registered) status("Sound added, but this OMT's mCTy list has an unfamiliar layout, so it wasn't registered there.");
+  }, dropped);
 }
 
 function validAudioPath(path, ext) {
@@ -421,16 +742,19 @@ async function askPath(ext, name) {
 }
 
 function startNew(path, content) {
+  opening++;
   selected = -1;
   tab = 0;
   $('files').selectedIndex = -1;
+  part = null;
   file = { path, name: path.split('/').pop(), handle: null, ...content };
+  MediaEditorTools.track(file);
   dirty = true;
   render();
   status('New file. Use Save to add it to your mod folder.');
 }
 
-async function createFile(ext) {
+async function createFile(ext, dropped) {
   if (!canLeave()) return;
   if (ext === 'omt') {
     const path = await askPath(ext, 'newfile');
@@ -442,7 +766,8 @@ async function createFile(ext) {
     const data = await toWav(bytes);
     const path = await askPath(ext, base);
     if (path) startNew(path, { bytes: data });
-  });
+    else status('Nothing was imported.');
+  }, dropped);
 }
 
 async function scan(dir, path = '', found = [], audio = false) {
@@ -458,44 +783,53 @@ async function listFiles() {
   status('Scanning...');
   files = (await scan(folder)).sort((a, b) => a.handle.name.localeCompare(b.handle.name) || a.path.localeCompare(b.path));
   selected = files.findIndex(item => item.path === file?.path);
+  MediaEditorTools.listKinds($('kindFilter'), files);
   showFileOptions();
   status(`${files.length} audio files found`);
 }
 
 function showFileOptions() {
-  const query = $('fileFilter').value.toLowerCase();
+  const query = $('fileFilter').value, names = GameFolder.labels(files);
   $('files').replaceChildren(...files.flatMap((item, i) =>
-    item.handle.name.toLowerCase().includes(query) ? [new Option(item.handle.name, String(i))] : []));
+    MediaEditorTools.isKind($('kindFilter'), item.path) && GameFolder.matches(item.path, query) ? [Object.assign(new Option(names[i], String(i)), { title: item.path })] : []));
   $('files').value = String(selected);
+  $('fileCount').textContent = `${$('files').options.length} of ${files.length} files`;
 }
 
-async function openSelected() {
-  if ($('files').value === '') return;
-  const index = Number($('files').value);
+// A file that cannot be opened leaves the open one as it is. Only the last file that was chosen is opened.
+async function openSelected(asked) {
+  if (typeof asked !== 'number' && $('files').value === '') return;
+  const index = typeof asked === 'number' ? asked : Number($('files').value), mine = ++opening, name = files[index].handle.name;
   if (!canLeave()) {
     $('files').value = String(selected);
     return;
   }
   try {
     const { handle, path } = files[index];
-    const bytes = new Uint8Array(await (await handle.getFile()).arrayBuffer());
+    const source = await handle.getFile();
+    const bytes = new Uint8Array(await source.arrayBuffer());
+    if (mine !== opening) return;
     file = { path, name: handle.name, handle, ...(extensionOf(handle.name) === 'omt' ? { omt: parseOMT(bytes) } : { bytes }) };
+    file.time = source.lastModified;
+    MediaEditorTools.track(file);
     selected = index;
     status('Opened');
   } catch (error) {
-    file = null;
-    selected = -1;
-    $('files').selectedIndex = -1;
-    status(error.message);
+    if (mine !== opening) return;
+    $('files').value = String(selected);
+    status(`${name} could not be opened. ${error.message}`);
+    return;
   }
   tab = 0;
+  part = null;
   dirty = false;
   render();
 }
 
 function renameTab() {
   try {
-    if (MediaEditorTools.renameEntry(entries()[tab].entry)) changed();
+    const { type, entry } = entries()[tab];
+    if (MediaEditorTools.renameEntry(entry, entries().filter(item => item.type === type).map(item => item.entry))) changed();
   } catch (error) { status(error.message); }
 }
 
@@ -512,11 +846,12 @@ function removeTab() {
 async function saveAs() {
   if (!file || !folder) return;
   const current = file, ext = extensionOf(current.name);
+  const state = current.now;
   try {
     const saved = await MediaEditorTools.saveCopy(folder, current.path, ext, output(), path => validAudioPath(path, ext));
     if (!saved) return;
-    Object.assign(current, saved);
-    if (file === current) dirty = false;
+    Object.assign(current, saved, { saved: state });
+    if (file === current) dirty = current.now !== state;
     await listFiles();
     render();
     status(`Saved ${saved.name}`);
@@ -533,8 +868,9 @@ async function saveFile() {
   status('Saving...');
   try {
     if (!folder) throw new Error('Choose a mod folder on the main page first.');
-    const bytes = output();
+    const bytes = output(), state = current.now;
     let { handle } = current;
+    if (!await GameFolder.mayReplace(current)) return status('Not saved');
     if (!handle) {
       const parts = current.path.split('/');
       const name = parts.pop();
@@ -551,12 +887,14 @@ async function saveFile() {
     await writable.write(bytes);
     await writable.close();
     const isNew = !current.handle;
-    current.handle = handle;
-    dirty = false;
+    Object.assign(current, { handle, time: await GameFolder.changedAt(handle), saved: state });
+    if (file === current) dirty = current.now !== state;
     if (isNew) await listFiles();
+    GameFolder.tellSaved(current.path);
     status(`Saved ${current.path}`);
   } catch (error) {
     status(`Save failed: ${error.message}`);
+    alert(`Save failed: ${error.message}`);
   } finally {
     lockSidebar(false);
     render();
@@ -614,10 +952,21 @@ async function exportAllTabs() {
   }
 }
 
+const openLinked = () => GameFolder.openLinked(files, async index => {
+  $('files').value = String(index);
+  await openSelected();
+  // A link from a scene can ask for one sound in an OMT.
+  const at = file?.omt && GameFolder.askedEntry() ? entries().findIndex(({ type, entry }) => type === 'Wave' && entry.name.toLowerCase() === GameFolder.askedEntry()) : -1;
+  if (at < 1) return;
+  tab = at;
+  render();
+});
+
 async function reconnect() {
   try {
     if (await GameFolder.reconnect(folder)) {
       await listFiles();
+      await openLinked();
       return;
     }
     status('Access was not allowed. Click anywhere to try again.');
@@ -633,7 +982,10 @@ async function init() {
     const saved = await GameFolder.get();
     folder = saved.handle;
     if (!folder) status('Choose a mod folder on the main page first.');
-    else if (saved.granted) await listFiles();
+    else if (saved.granted) {
+      await listFiles();
+      await openLinked();
+    }
     else {
       status(`Click anywhere to allow access to "${folder.name}".`);
       document.addEventListener('click', reconnect, { once: true });
@@ -643,17 +995,69 @@ async function init() {
   }
 }
 
-document.querySelectorAll('[data-new]').forEach(button => {
-  button.addEventListener('click', () => createFile(button.dataset.new));
+MediaEditorTools.listImports($('importKind'), ['wav', 'sbv', 'rav', 'cav'], 'audioImport');
+$('import').addEventListener('click', () => createFile($('importKind').value));
+$('newOmt').addEventListener('click', () => createFile('omt'));
+$('wave').addEventListener('pointerdown', startDrag);
+$('from').addEventListener('change', typePart);
+$('to').addEventListener('change', typePart);
+$('playPart').addEventListener('click', playPart);
+$('selectNone').addEventListener('click', () => choosePart(0, 0));
+$('selectAll').addEventListener('click', () => choosePart(0, SoundTools.framesIn(sound)));
+$('waveIn').addEventListener('click', () => zoomWave(0.5));
+$('waveOut').addEventListener('click', () => zoomWave(2));
+$('wavePlace').addEventListener('input', () => {
+  const { from, to } = shownPart(), start = Math.round(Number($('wavePlace').value));
+  shown = { from: start, to: start + to - from };
+  drawWave();
 });
+$('wave').addEventListener('wheel', event => {
+  if (!sound || !shown && event.deltaY > 0) return;
+  event.preventDefault();
+  const { left, width } = $('wave').getBoundingClientRect(), { from, to } = shownPart();
+  zoomWave(Math.exp(Math.max(-100, Math.min(100, event.deltaY)) / 300), from + (event.clientX - left) / width * (to - from));
+}, { passive: false });
+$('copyPart').addEventListener('click', copyPart);
+$('pastePart').addEventListener('click', pastePart);
+$('mixPart').addEventListener('click', () => copied && mixWith(copied));
+$('mixFile').addEventListener('click', () => {
+  const now = sound;
+  pickFile(AUDIO, async bytes => {
+    const other = SoundTools.read(await toWav(bytes));
+    if (sound === now) mixWith(other);
+  });
+});
+$('effect').append(...Object.entries(EFFECTS).map(([key, [title]]) => new Option(title, key)));
+$('effect').addEventListener('change', showEffect);
+showEffect();
+$('effectForm').addEventListener('submit', useEffect);
+$('formatForm').addEventListener('submit', changeFormat);
+document.querySelectorAll('[data-part]').forEach(button => button.addEventListener('click', () => changePart(button.dataset.part)));
+document.querySelectorAll('[data-volume]').forEach(button => button.addEventListener('click', () => changeVolume(Number(button.dataset.volume))));
+$('player').addEventListener('play', followSound);
+$('player').addEventListener('seeked', drawWave);
+window.addEventListener('resize', drawWave);
 $('files').addEventListener('change', openSelected);
 $('fileFilter').addEventListener('input', showFileOptions);
+$('kindFilter').addEventListener('change', showFileOptions);
+$('reload').addEventListener('click', () => {
+  // The open file may be left out of the list by the search.
+  if (file && files[selected]?.path === file.path) openSelected(selected);
+  else status('This file is no longer in the mod folder. Click Refresh to update the list.');
+});
 $('refresh').addEventListener('click', () => folder && listFiles().catch(error => status(error.message)));
 $('renameTab').addEventListener('click', renameTab);
 $('removeTab').addEventListener('click', removeTab);
 $('saveAs').addEventListener('click', saveAs);
-$('replace').addEventListener('click', replaceFile);
-$('add').addEventListener('click', addEntry);
+$('replace').addEventListener('click', () => replaceFile());
+$('undo').addEventListener('click', () => stepHistory(false));
+$('redo').addEventListener('click', () => stepHistory(true));
+MediaEditorTools.takeDrops($('view'), source => {
+  if (!file) createFile($('importKind').value, source);
+  else if (file.omt && !entries().length) addEntry(source);
+  else replaceFile(source);
+});
+$('add').addEventListener('click', () => addEntry());
 $('save').addEventListener('click', saveFile);
 $('export').addEventListener('click', () => {
   try {
@@ -664,6 +1068,21 @@ $('export').addEventListener('click', () => {
 });
 $('exportEntry').addEventListener('click', exportEntry);
 $('exportAll').addEventListener('click', exportAllTabs);
+document.addEventListener('keydown', event => {
+  const key = event.key.toLowerCase();
+  if (!(event.ctrlKey || event.metaKey) || !['s', 'f', 'z', 'y', 'a', 'c', 'v'].includes(key) || document.querySelector('dialog[open]')) return;
+  if (['a', 'c', 'v'].includes(key)) {
+    if (!sound || event.target.matches('input, select') || key === 'c' && !part || key === 'v' && !copied) return;
+    event.preventDefault();
+    return key === 'a' ? choosePart(0, SoundTools.framesIn(sound)) : key === 'c' ? copyPart() : pastePart();
+  }
+  const undoing = key === 'z' || key === 'y';
+  if (undoing && event.target.matches('input')) return;
+  event.preventDefault();
+  if (undoing) stepHistory(key === 'y' || event.shiftKey);
+  else if (key === 'f') $('fileFilter').select();
+  else if (!$('save').disabled) saveFile();
+});
 window.addEventListener('beforeunload', event => {
   if (dirty) event.preventDefault();
 });

@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Font Editor</title>
+  <link rel="stylesheet" href="Styles.css">
+  <link rel="stylesheet" href="SceneEditorsBase.css">
+  <link rel="stylesheet" href="SceneEditorsShared.css">
+  <link rel="stylesheet" href="SidebarLists.css">
+  <link rel="stylesheet" href="PicturePaint.css">
+  <link rel="stylesheet" href="FontEditor.css">
+</head>
+<body>
+  <h1>Font Editor</h1>
+  <a href="Editor.html">Back to the AWEsomatron</a>
+  <main>
+    <aside>
+      <button type="button" id="refresh" title="Look for new and changed files in the mod folder">Refresh</button>
+      <button type="button" id="reload">Reload from disk</button>
+      <button type="button" id="sprites" hidden>Choose the sprite folder</button>
+      <div class="sidebarFilter"><input type="search" id="fileFilter" placeholder="Search fonts" aria-label="Search fonts"><button type="button" data-clear-sidebar="fileFilter" aria-label="Clear font search">Clear</button></div>
+      <small id="fileCount" aria-live="polite"></small>
+      <select id="files" size="20" autocomplete="off" aria-label="Fonts"></select>
+    </aside>
+    <section>
+      <strong id="filename"></strong>
+      <div class="tools">
+        <button type="button" id="save" title="Ctrl+S">Save</button>
+        <button type="button" id="undo" title="Ctrl+Z">Undo</button>
+        <button type="button" id="redo" title="Ctrl+Y">Redo</button>
+        <button type="button" id="replaceFont" title="Every letter at once. The game still finds the font, because its name stays the same.">Replace the whole font</button>
+        <button type="button" id="make">Make letters from another font</button>
+        <button type="button" id="sheetOut" title="One picture with every letter, to change in another program">Save all as a picture</button>
+        <button type="button" id="sheetIn">Load all from a picture</button>
+        <button type="button" id="export">Export</button>
+        <button type="button" id="original" hidden>Put back the original</button>
+      </div>
+      <p id="about"></p>
+      <div class="panel" id="sampleBox">
+        <div class="tools">
+          <strong>Try a text</strong>
+          <label id="sizeLabel">Size <select id="size"></select></label>
+          <label>Zoom <select id="zoom"><option value="1">1x</option><option value="2" selected>2x</option><option value="3">3x</option></select></label>
+          <label>Background <input type="color" id="back" value="#305878"></label>
+          <span id="sampleNote" aria-live="polite"></span>
+        </div>
+        <textarea id="sample" rows="2" aria-label="Text to try" spellcheck="false">I'm ready! The quick brown fox jumps over the lazy dog. 0123456789</textarea>
+        <div id="sampleView"><canvas id="sampleCanvas" width="1" height="1"></canvas></div>
+      </div>
+      <div id="boxes">
+        <div class="panel" id="gridBox">
+          <div class="tools"><strong>Letters</strong><button type="button" id="selectAll" title="Ctrl+A">Select all</button><button type="button" id="selectNone">Select none</button><span id="selection"></span></div>
+          <div id="grid" role="listbox" aria-multiselectable="true" aria-label="Letters"></div>
+        </div>
+        <div class="panel" id="letterBox">
+          <strong id="letterName"></strong>
+          <canvas id="letterView" width="380" height="220"></canvas>
+          <div id="actions"></div>
+        </div>
+      </div>
+      <input type="file" id="fontFile" accept=".ttf" hidden>
+      <input type="file" id="pictureFile" accept="image/*,.tga,.pcx" hidden>
+    </section>
+  </main>
+  <p id="status" role="status"></p>
+
+  <script src="GameFolder.js"></script>
+  <script src="MediaEditorTools.js"></script>
+  <script src="OPKPictures.js"></script>
+  <script src="ImageTools.js"></script>
+  <script src="PaintTools.js"></script>
+  <script src="PicturePaint.js"></script>
+  <script src="PictureFiles.js"></script>
+  <script src="LevelFiles.js"></script>
+  <script src="FontFile.js"></script>
+  <script src="FontGames.js"></script>
+  <script src="FontMake.js"></script>
+  <script src="FontOutline.js"></script>
+  <script src="SidebarLists.js"></script>
+  <script src="FontEditor.js"></script>
+</body>
+</html>

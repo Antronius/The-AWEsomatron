@@ -33,6 +33,7 @@
         <button type="button" id="export">Export</button>
         <button type="button" id="find" title="Ctrl+F">Find</button>
         <button type="button" id="checkScene">Check scene</button>
+        <button type="button" id="changes" title="What is different from the saved file or from another one" disabled>Changes</button>
 
         <button type="button" id="places">Locations</button>
         <button type="button" id="combine">Combinations</button>
@@ -45,6 +46,7 @@
         <button type="button" id="tagPrevious" title="Alt+Left">Previous</button>
         <span id="tagPosition" aria-live="polite"></span>
         <button type="button" id="tagNext" title="Alt+Right">Next</button>
+        <button type="button" id="selectFound" title="Ctrl+A in the viewport. Selects every tag of the chosen type that matches the search.">Select all found</button>
       </div>
       <div id="boxes">
         <div class="panel" id="tagBox">
@@ -56,6 +58,7 @@
             <button type="button" id="copyOf" title="Ctrl+D">Duplicate tag</button>
             <button type="button" id="copyTag" title="Ctrl+C">Copy tag</button>
             <button type="button" id="pasteTag" title="Ctrl+V">Paste tag</button>
+            <button type="button" id="pasteSettings" title="Ctrl+Shift+V. Gives the selected tags of the same type the settings of the copied one, but not its name, place, size or file">Paste settings</button>
             <button type="button" id="removeTag" title="Delete">Remove tag</button>
             <button type="button" id="moveUp" title="Alt+Up">Move up</button>
             <button type="button" id="moveDown" title="Alt+Down">Move down</button>
@@ -65,11 +68,13 @@
         </div>
         <div class="panel" id="viewBox">
           <div class="tools">
-            <button type="button" id="loadImages">Load images</button>
+            <button type="button" id="loadImages" title="Reads the pictures of this scene again, for when another program changed them">Reload images</button>
             <select id="viewMode" aria-label="View"></select>
             <button type="button" id="viewCenter" title="F">Centre on the tag</button>
             <button type="button" id="viewUse">Use as the game camera</button>
             <button type="button" id="hideTag" title="H">Hide the tag</button>
+            <button type="button" id="openModel" title="Opens the model of this tag in a new tab" hidden>Open in the Model Editor</button>
+            <button type="button" id="savePicture" title="Saves what the viewport shows as PNG, without the marks of the selected tag">Save as a picture</button>
             <button type="button" id="showTags" hidden>Show hidden tags</button>
             <span id="layers"></span>
           </div>
@@ -77,8 +82,10 @@
             <label><input type="checkbox" id="sceneLighting" checked> Scene lighting</label>
             <label><input type="checkbox" id="sceneAnimationAuto"> Play 2D animations</label>
             <label><input type="checkbox" id="sceneModelAnimationAuto"> Play 3D idle animations</label>
+            <label>Snap to <input type="number" id="snap" min="0" step="1" value="0" title="0 turns it off"></label>
           </div>
           <canvas id="view" width="640" height="480" tabindex="0"></canvas>
+          <div class="previewControls" id="arrange" aria-label="Line up and repeat" hidden></div>
           <p id="cell"></p>
           <p id="hint"></p>
         </div>
@@ -174,6 +181,7 @@
     <datalist id="combineComments"></datalist>
     <div id="combineList"></div>
     <div class="tools">
+      <button type="button" id="combineAdd">Add combination</button>
       <button type="button" id="combineSave">Save to the EXE</button>
       <button type="button" id="combineExport">Export</button>
       <button type="button" id="combineReset">Original combinations</button>
@@ -208,6 +216,8 @@
   <script src="OMTSceneImages.js"></script>
   <script src="OMTSceneText.js"></script>
   <script src="OMTSceneGames.js"></script>
+  <script src="InfoProgram.js"></script>
+  <script src="CombineProgram.js"></script>
   <script src="OMTSceneProgram.js"></script>
   <script src="OMTSceneRooms.js"></script>
   <script src="OMTSceneWorld.js"></script>
@@ -230,7 +240,11 @@
   <script src="SceneMeshes.js"></script>
   <script src="SceneAnimation.js"></script>
   <script src="SceneEditorsUI.js"></script>
+  <script src="ArrangeTools.js"></script>
+  <script src="SceneGroup.js"></script>
+  <script src="SidebarLists.js"></script>
   <script src="OMTSceneNavigator.js"></script>
+  <script src="ChangesWindow.js"></script>
   <script src="OMTSceneEditor.js"></script>
 </body>
 </html>

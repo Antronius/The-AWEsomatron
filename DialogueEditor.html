@@ -15,13 +15,20 @@
     #grid td { vertical-align: middle; }
     #grid td:focus-within { background: rgb(65, 65, 65); }
     #grid input { box-sizing: border-box; }
-    #grid input[data-column="Line"] { min-width: 320px; }
+    #grid input[data-column="Line"] { width: 520px; }
+    #grid input:is([data-column="Conver."], [data-column="Thread"], [data-column="Nest"], [data-column="Repeat"]) { width: 60px; }
+    #grid input:is([data-column="Scene"], [data-column="Speaker"], [data-column="Listener"]) { width: 130px; }
     #grid th:last-child, #grid td:last-child { position: sticky; right: 0; background: rgb(50, 50, 50); }
     #grid th:last-child { z-index: 2; }
     #grid > button { margin: 8px; }
     #grid[hidden] { display: none; }
     #grid .tools { flex-wrap: nowrap; }
     #grid .tools button { padding: 4px 8px; }
+    #limits { margin: 0; text-align: left; color: rgb(255, 200, 120); }
+    #limits:empty { display: none; }
+    #restore { align-self: start; }
+    #voice { align-items: center; }
+    #voice[hidden] { display: none; }
     #findResult { margin: 8px 0; }
     @media (max-width: 700px) { main { grid-template-columns: 1fr; } }
   </style>
@@ -32,29 +39,34 @@
   <a href="Editor.html">Back to the AWEsomatron</a>
   <main>
     <aside>
-      <button type="button" data-new="sbt">Create new SBT</button>
-      <button type="button" data-new="txt">Create new TXT (Cars)</button>
-      <button type="button" data-new="rat">Create new RAT</button>
-      <button type="button" data-new="sb2">Create new SB2</button>
-      <button type="button" data-new="sb3">Create new SB3</button>
-      <button type="button" data-new="sd2">Create new SD2</button>
+      <div class="importRow"><button type="button" id="create">Create new</button><select id="createKind" aria-label="Kind of the new file"><option value="sbt">SBT</option><option value="txt">TXT (Cars)</option><option value="rat">RAT</option><option value="sb2">SB2</option><option value="sb3">SB3</option><option value="sd2">SD2</option></select></div>
       <button type="button" id="duplicate">New dialogue from duplicate</button>
-      <button type="button" id="refresh" title="Look for new files in the mod folder">Refresh</button>
+      <button type="button" id="refresh" title="Look for new and changed files in the mod folder">Refresh</button>
+      <button type="button" id="reload">Reload from disk</button>
       <div class="sidebarFilter"><input id="fileFilter" type="search" placeholder="Search dialogue files" aria-label="Search dialogue files" autocomplete="off"><button type="button" data-clear-sidebar="fileFilter" aria-label="Clear search">Clear</button></div>
       <select id="files" size="20" aria-label="Dialogue files"></select>
+      <span id="fileCount"></span>
     </aside>
     <section>
       <strong id="filename"></strong>
+      <button type="button" id="restore" hidden></button>
       <label><input type="checkbox" id="simple" autocomplete="off"> Simple mode</label>
       <div class="tools">
-        <button type="button" id="save">Save</button>
+        <button type="button" id="save" title="Ctrl+S">Save</button>
         <button type="button" id="undo" title="Ctrl+Z">Undo</button>
         <button type="button" id="redo" title="Ctrl+Y">Redo</button>
         <button type="button" id="export">Export</button>
         <button type="button" id="find" title="Ctrl+F">Find</button>
+        <a id="speakers" href="SpeakerEditor.html" target="_blank" title="The colour that the text of everybody has in the game">Speaker colours</a>
+      </div>
+      <div class="tools" id="voice" hidden>
+        <button type="button" id="playVoice">Play voice</button>
+        <button type="button" id="openVoice">Open in the Audio Editor</button>
+        <span id="voiceNote" aria-live="polite"></span>
       </div>
       <textarea id="editor" wrap="off" spellcheck="false" aria-label="Dialogue"></textarea>
       <div id="grid" hidden></div>
+      <p id="limits" role="status"></p>
     </section>
   </main>
   <p id="status" role="status" aria-live="polite"></p>
@@ -62,6 +74,7 @@
     <h1>Find</h1>
     <input id="findText" type="search" placeholder="Text to find" aria-label="Text to find">
     <label class="check"><input type="checkbox" id="findAll"> Search in every dialogue file</label>
+    <label class="check"><input type="checkbox" id="findCase"> Match capital letters</label>
     <div class="replace">
       <input id="replaceText" type="text" placeholder="Replace with" aria-label="Replacement text">
       <button type="button" id="replaceAll">Replace all in file</button>
@@ -75,12 +88,15 @@
   </dialog>
 
   <script src="GameFolder.js"></script>
+  <script src="InfoProgram.js"></script>
+  <script src="SpeakerProgram.js"></script>
   <script>
 const $ = id => document.getElementById(id);
 const chars = new TextDecoder('windows-1252').decode(Uint8Array.from({ length: 256 }, (_, i) => i));
 const COLUMNS = ['Scene', 'Conver.', 'Thread', 'Nest', 'Speaker', 'Line', 'Repeat', 'Condition', 'Prevent', 'Povent'];
 const SB2_COLUMNS = ['Scene', 'Conver.', 'Thread', 'Nest', 'Speaker', 'Listener', 'Line', 'Repeat', 'Condition', 'Prevent', 'Povent'];
-const TYPES = /\.(sbt|sb3|sb2|sd2|rat|txt)$/i;
+const TYPES = /\.(sbt|sb3|sb2|sd2|rat|cat|txt)$/i;
+const SOUNDS = /\.(wav|sbv|rav|cav|mp3|ogg)$/i;
 const FOLDERS = ['dialogue', 'text'];
 let files = [];
 let file = null;
@@ -92,6 +108,13 @@ let future = [];
 let lastText = '';
 let savedText = null;
 let searchVersion = 0;
+let lastTyped = 0;
+let voices = new Map();
+let currentLine = -1;
+let playing = null;
+let opening = 0;
+let draftTimer = 0;
+let hasDraft = false;
 
 const extensionOf = name => name.split('.').pop().toLowerCase();
 const status = message => { $('status').textContent = message; };
@@ -128,7 +151,8 @@ function encodeRecords(text) {
   return Uint8Array.from(output);
 }
 
-function encodeFile() {
+function encodeFile(target = file) {
+  const file = target;
   let text = file.crlf ? file.text.replace(/\n/g, '\r\n') : file.text;
   if (file.ext !== 'txt') return encodeRecords(text);
   if (file.bom) text = '\uFEFF' + text;
@@ -156,6 +180,8 @@ function parseFile(name, bytes) {
       result.bom = true;
       text = text.slice(1);
     }
+    // The games read one byte per letter, so a file without special letters yet must not turn into UTF-8.
+    if (!result.bom && !bytes.some(byte => byte > 127)) result.ansi = true;
   } else {
     text = decodeRecords(bytes);
   }
@@ -165,29 +191,175 @@ function parseFile(name, bytes) {
 }
 
 function show(newFile, isDirty) {
+  opening++;
+  stopVoice();
+  currentLine = -1;
   file = newFile;
   dirty = isDirty;
   history = [];
   future = [];
   lastText = file.text;
   savedText = isDirty ? null : file.text;
+  lastTyped = 0;
   $('filename').textContent = file.name;
   render();
 }
 
-function changed() {
+// Letters typed quickly after each other are undone together.
+function changed(typed = false) {
+  const now = Date.now();
   if (file && file.text !== lastText) {
-    history.push(lastText);
+    if (!typed || now - lastTyped > 400 || !history.length) history.push(lastText);
     if (history.length > 200) history.shift();
     future = [];
     lastText = file.text;
+    lastTyped = typed ? now : 0;
   }
-  dirty = true;
-  status('Unsaved changes');
+  dirty = savedText === null || file.text !== savedText;
+  status(dirty ? 'Unsaved changes' : 'No unsaved changes');
   updateHistory();
 }
 
+// How many lines sb3.exe has room for in each file of the text folder, and the size of a line with its line ending.
+const TABLES = { booty: [15, 31], gadgets: [15, 31], gear: [15, 31], parts: [15, 31], props: [15, 31], generic: [50, 31], menu1: [5, 31] };
+
+function limitsOf() {
+  if (file?.ext !== 'sb3') return '';
+  const name = file.name.replace(/\.[^.]+$/, '').toLowerCase(), special = /trivia$|^errors$/.test(name);
+  const [most, size] = TABLES[name] ?? [special ? Infinity : 20, 255], notes = [];
+  const lines = file.text.split('\n'), end = file.crlf ? 2 : 1;
+  if (lines.at(-1) === '') lines.pop();
+  if (lines.length > most) notes.push(`The game only reads the first ${most} lines of this file, and it has ${lines.length}.`);
+  const long = lines.flatMap((line, i) => line.length + end > size ? [i + 1] : []);
+  if (long.length) notes.push(`${long.length > 1 ? 'Lines' : 'Line'} ${long.slice(0, 10).join(', ')}${long.length > 10 ? ' and more' : ''} can have at most ${size - end} characters. ${size === 255 ? 'Longer lines can crash the game.' : 'The game cuts off longer lines.'}`);
+  return notes.join(' ');
+}
+
+// The voice of a line is called after the dialogue file, the conversation, the thread and the nest, such as sbsink + b + a + a.
+function voiceNames() {
+  if (!file || ['sb3', 'sd2'].includes(file.ext)) return new Map();
+  const lines = file.text.split('\n'), { names, start } = columnsFor(lines), stem = file.name.replace(/\.[^.]+$/, '');
+  const places = ['Conver.', 'Thread', 'Nest'].map(name => names.indexOf(name));
+  if (places.includes(-1)) return new Map();
+  return new Map(lines.flatMap((line, i) => {
+    if (i < start || !line.trim()) return [];
+    const cells = line.split('\t'), [talk, thread, nest] = places.map(place => (cells[place] ?? '').trim());
+    return talk && thread && nest ? [[i, `${stem}${/^\d/.test(talk) ? parseInt(talk, 10) : talk[0]}${thread[0]}${nest[0]}`.toLowerCase()]] : [];
+  }));
+}
+
+function updateVoice() {
+  const names = voiceNames(), spoken = [...names.values()].filter(name => voices.has(name)).length, name = names.get(currentLine), item = voices.get(name);
+  $('voice').hidden = !spoken;
+  $('playVoice').disabled = !item && !playing;
+  $('playVoice').textContent = playing ? 'Stop voice' : 'Play voice';
+  $('openVoice').disabled = !item;
+  $('voiceNote').textContent = `${!name ? 'Click a line to hear it.' : item ? `Line ${currentLine + 1}: ${item.handle.name}.` : `Line ${currentLine + 1} has no voice. It would be called ${name}.`} ${spoken} of ${names.size} lines have a voice.`;
+  $('voiceNote').title = item?.path ?? '';
+}
+
+function chooseLine(line) {
+  if (line === currentLine) return;
+  currentLine = line;
+  updateVoice();
+}
+
+function stopVoice() {
+  if (!playing) return;
+  playing.pause();
+  URL.revokeObjectURL(playing.src);
+  playing = null;
+}
+
+async function playVoice() {
+  if (playing) {
+    stopVoice();
+    updateVoice();
+    return;
+  }
+  const item = voices.get(voiceNames().get(currentLine));
+  if (!item) return;
+  try {
+    const sound = new Audio(URL.createObjectURL(new Blob([await item.handle.getFile()], { type: /\.(mp3|ogg)$/i.test(item.path) ? '' : 'audio/wav' })));
+    stopVoice();
+    playing = sound;
+    sound.onended = () => {
+      if (playing === sound) stopVoice();
+      updateVoice();
+    };
+    updateVoice();
+    await sound.play();
+  } catch (error) {
+    if (error.name === 'AbortError') return;
+    stopVoice();
+    updateVoice();
+    status(`${item.handle.name} cannot be played: ${error.message}`);
+  }
+}
+
+const DRAFT = 'dialogueDraft';
+
+// Unsaved changes are kept in the browser. They are removed when they are saved, undone or discarded.
+function keepDraft() {
+  clearTimeout(draftTimer);
+  if (dirty && file) {
+    draftTimer = setTimeout(() => {
+      const { name, path, ext, text, crlf, bom, ansi } = file;
+      try {
+        localStorage.setItem(DRAFT, JSON.stringify({ folder: folder?.name, name, path, ext, text, crlf, bom, ansi }));
+        hasDraft = true;
+      } catch { /* Without storage there is only no draft. */ }
+      showDraft();
+    }, 800);
+  } else if (hasDraft) {
+    localStorage.removeItem(DRAFT);
+    hasDraft = false;
+  }
+}
+
+function readDraft() {
+  try {
+    const draft = JSON.parse(localStorage.getItem(DRAFT));
+    return draft?.folder === folder?.name && typeof draft.text === 'string' ? draft : null;
+  } catch {
+    return null;
+  }
+}
+
+function showDraft() {
+  const draft = hasDraft ? null : readDraft();
+  $('restore').hidden = !draft;
+  if (draft) $('restore').textContent = `Restore unsaved changes to ${draft.name}`;
+}
+
+async function restoreDraft() {
+  const draft = readDraft();
+  if (!draft) return;
+  const index = draft.path ? files.findIndex(({ path }) => path === draft.path) : -1;
+  if (index >= 0) {
+    if (!(file?.path === draft.path && !dirty) && !await openSelected(index)) return;
+    file.text = draft.text;
+    changed();
+    render();
+  } else {
+    if (!canLeave()) return;
+    const { name, ext, text, crlf, bom, ansi } = draft;
+    selected = -1;
+    $('files').selectedIndex = -1;
+    show({ name, ext, text, crlf, bom, ansi }, true);
+  }
+  $('restore').hidden = true;
+  status('Restored the unsaved changes from last time.');
+}
+
 function updateHistory() {
+  keepDraft();
+  $('reload').disabled = !file?.handle;
+  updateVoice();
+  $('limits').textContent = limitsOf();
+  $('filename').textContent = file ? file.name + (dirty ? ' (unsaved)' : '') : '';
+  $('filename').title = file?.path ?? '';
+  GameFolder.opened(file ? file.path ?? file.name : '', dirty, Boolean(file?.path));
   $('undo').disabled = !history.length;
   $('redo').disabled = !future.length;
 }
@@ -198,10 +370,18 @@ function stepHistory(redo) {
   const to = redo ? history : future;
   if (!from.length) return;
   to.push(file.text);
+  const before = file.text;
   file.text = from.pop();
   lastText = file.text;
+  lastTyped = 0;
   dirty = savedText === null || file.text !== savedText;
+  const editor = $('editor'), { scrollTop, scrollLeft } = editor;
   render();
+  // Put the cursor after the change instead of at the end of the file.
+  let end = 0;
+  while (end < Math.min(before.length, file.text.length) && before.at(-1 - end) === file.text.at(-1 - end)) end++;
+  editor.setSelectionRange(file.text.length - end, file.text.length - end);
+  Object.assign(editor, { scrollTop, scrollLeft });
   status(dirty ? 'Unsaved changes' : 'No unsaved changes');
 }
 
@@ -254,6 +434,29 @@ function makeButton(label, action) {
   return button;
 }
 
+// The speakers with a colour are in the EXE of the movie game, Lights, Camera, Pants! and Cars. It is in the folder that has the folder of the dialogue.
+let programs = [], colours = null;
+
+function showColour(input) {
+  const list = colours?.list, colour = list && input.value.trim() ? SpeakerProgram.speakerFor(list, input.value)?.colour ?? list.everyone : null;
+  input.style.boxShadow = colour === null ? '' : `inset 8px 0 #${colour.toString(16).padStart(6, '0')}`;
+  input.style.paddingLeft = list ? '14px' : '';
+}
+
+async function findColours() {
+  const opened = file, path = file?.path?.toLowerCase() ?? '', near = programs.filter(({ folder }) => path.startsWith(`${folder}dialogue/`));
+  let found = null;
+  for (const { path, handle } of near) {
+    const list = await handle.getFile().then(async source => SpeakerProgram.read(new Uint8Array(await source.arrayBuffer()))).catch(() => null);
+    if (list) found = { path, list };
+  }
+  if (file !== opened) return;
+  colours = found;
+  $('speakers').href = `SpeakerEditor.html${found ? GameFolder.linkTo(found.path) : ''}`;
+  document.querySelectorAll('#grid input[data-column="Speaker"]').forEach(showColour);
+}
+GameFolder.whenSaved(/\.exe$/i, () => true, findColours);
+
 function renderGrid() {
   const lines = file.text.split('\n');
   const { names, start } = columnsFor(lines);
@@ -279,6 +482,7 @@ function renderGrid() {
   lines.forEach((line, index) => {
     if (index < start || !line.trim()) return;
     const row = body.insertRow();
+    row.addEventListener('focusin', () => chooseLine(index));
     const cells = splitLine(line);
     for (let i = 0; i < width; i++) {
       const input = document.createElement('input');
@@ -290,8 +494,12 @@ function renderGrid() {
         cells[i] = input.value.replace(/\t/g, ' ');
         lines[index] = joinLine(cells);
         file.text = lines.join('\n');
-        changed();
+        changed(true);
       });
+      if (names[i] === 'Speaker') {
+        input.addEventListener('input', () => showColour(input));
+        showColour(input);
+      }
       row.insertCell().append(input);
     }
     const actions = document.createElement('div');
@@ -339,7 +547,7 @@ function render() {
   if (file && simple) renderGrid();
 }
 
-async function scan(dir, path = '', owners = [], found = [], folders = []) {
+async function scan(dir, path = '', owners = [], found = [], folders = [], sounds = new Map(), programs = []) {
   if (FOLDERS.includes(dir.name.toLowerCase())) {
     const target = { handle: dir, name: dir.name.toLowerCase(), path, count: 0 };
     folders.push(target);
@@ -347,35 +555,38 @@ async function scan(dir, path = '', owners = [], found = [], folders = []) {
   }
   for await (const entry of dir.values()) {
     if (entry.kind === 'directory') {
-      await scan(entry, `${path}${entry.name}/`, owners, found, folders);
+      await scan(entry, `${path}${entry.name}/`, owners, found, folders, sounds, programs);
+    } else if (/\.exe$/i.test(entry.name)) {
+      programs.push({ path: path + entry.name, handle: entry, folder: path.toLowerCase() });
+    } else if (SOUNDS.test(entry.name)) {
+      const name = entry.name.replace(/\.[^.]+$/, '').toLowerCase();
+      if (!sounds.has(name) || /(^|\/)vo\//i.test(path)) sounds.set(name, { path: path + entry.name, handle: entry });
     } else if (owners.length && TYPES.test(entry.name)) {
       found.push({ path: path + entry.name, handle: entry });
       owners.forEach(owner => owner.count++);
     }
   }
-  return { found, folders };
+  return { found, folders, sounds, programs };
 }
 
 function showFileOptions() {
-  const query = $('fileFilter').value.toLowerCase();
+  const query = $('fileFilter').value, names = GameFolder.labels(files);
   const options = [];
   files.forEach((item, i) => {
-    if (item.handle.name.toLowerCase().includes(query)) options.push(new Option(item.handle.name, String(i)));
+    if (GameFolder.matches(item.path, query)) options.push(Object.assign(new Option(names[i], String(i)), { title: item.path }));
   });
   $('files').replaceChildren(...options);
   $('files').value = String(selected);
+  $('fileCount').textContent = `${options.length} of ${files.length} files`;
 }
 
-function matchCount() {
+// What to look for, or null if nothing was typed.
+function findPattern() {
   const query = $('findText').value;
-  if (!file || !query) return 0;
-  let count = 0, pos = 0;
-  while ((pos = file.text.indexOf(query, pos)) !== -1) {
-    count++;
-    pos += query.length;
-  }
-  return count;
+  return query ? new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $('findCase').checked ? 'g' : 'gi') : null;
 }
+
+const matchCount = () => file && findPattern() ? [...file.text.matchAll(findPattern())].length : 0;
 
 function selectMatch(at, length) {
   if ($('simple').checked) {
@@ -389,13 +600,12 @@ function selectMatch(at, length) {
 }
 
 function findNext() {
-  const query = $('findText').value;
-  if (!file || !query) return;
-  const editor = $('editor');
-  let at = file.text.indexOf(query, editor.selectionEnd);
-  if (at < 0) at = file.text.indexOf(query);
-  if (at < 0) { $('findResult').textContent = 'No matches in the current file.'; return; }
-  selectMatch(at, query.length);
+  const pattern = findPattern();
+  if (!file || !pattern) return;
+  const found = [...file.text.matchAll(pattern)], from = $('editor').selectionEnd;
+  const match = found.find(({ index }) => index >= from) ?? found[0];
+  if (!match) { $('findResult').textContent = 'No matches in the current file.'; return; }
+  selectMatch(match.index, match[0].length);
 }
 
 async function openResult(index, at, length) {
@@ -409,12 +619,13 @@ async function openResult(index, at, length) {
 
 async function searchFiles() {
   const version = ++searchVersion;
-  const query = $('findText').value;
+  const query = $('findText').value, pattern = findPattern();
   const all = $('findAll').checked;
   const list = $('findList');
   list.replaceChildren();
   $('findResult').textContent = '';
-  $('replaceAll').disabled = !query || !file;
+  $('replaceAll').textContent = all ? 'Replace all in every file' : 'Replace all in file';
+  $('replaceAll').disabled = !query || replacing || (all ? !files.length : !file);
   $('findNext').disabled = !query || !file;
   if (!query) return;
   $('findResult').textContent = 'Searching...';
@@ -435,8 +646,8 @@ async function searchFiles() {
       continue;
     }
     if (version !== searchVersion) return;
-    let at = 0, fileCount = 0;
-    while ((at = text.indexOf(query, at)) !== -1) {
+    let fileCount = 0;
+    for (const { index: at } of text.matchAll(pattern)) {
       count++;
       fileCount++;
       if (count <= 300) {
@@ -450,12 +661,11 @@ async function searchFiles() {
         result.append(preview);
         list.append(result);
       }
-      at += query.length;
     }
     if (fileCount) matchedFiles++;
   }
   if (version !== searchVersion) return;
-  $('findResult').textContent = `${count} matches in ${matchedFiles} files` +
+  $('findResult').textContent = `${count} ${count === 1 ? 'match' : 'matches'} in ${matchedFiles} ${matchedFiles === 1 ? 'file' : 'files'}` +
     (count > 300 ? ' (showing first 300)' : '') + (skipped ? ` · ${skipped} files could not be read` : '');
 }
 
@@ -466,30 +676,78 @@ function openFind() {
   searchFiles();
 }
 
+let replacing = false;
+
+// Replaces in every file of the mod folder. The open file is only changed in the editor, so that can be undone.
+async function replaceEverywhere() {
+  const pattern = findPattern(), to = $('replaceText').value, list = [...files], open = file;
+  if (!pattern || replacing || !confirm(`Replace "${$('findText').value}" with "${to}" in every dialogue file? The files are saved right away, and only the open one can be undone.`)) return;
+  let count = 0, changedFiles = 0, note = '';
+  const skipped = [];
+  replacing = true;
+  $('replaceAll').disabled = $('findText').disabled = $('replaceText').disabled = $('findAll').disabled = $('findCase').disabled = true;
+  for (const [i, { path, handle }] of list.entries()) {
+    if (open && path === open.path) continue;
+    $('findResult').textContent = `Replacing: ${i + 1} of ${list.length} files`;
+    try {
+      const bytes = new Uint8Array(await (await handle.getFile()).arrayBuffer()), item = parseFile(handle.name, bytes), matches = item.text.match(pattern)?.length ?? 0;
+      if (!matches) continue;
+      if (!isSame(encodeFile(item), bytes)) throw new Error('It cannot be saved the way it was.');
+      item.text = item.text.replace(pattern, () => to);
+      const next = encodeFile(item), writable = await handle.createWritable();
+      await writable.write(next);
+      await writable.close();
+      count += matches;
+      changedFiles++;
+    } catch {
+      skipped.push(handle.name);
+    }
+  }
+  const here = open?.text.match(pattern)?.length ?? 0;
+  if (here && file === open) {
+    file.text = file.text.replace(pattern, () => to);
+    changed();
+    render();
+    note = ` ${here} more in ${file.name}, which is open and not saved yet.`;
+  }
+  replacing = false;
+  $('findText').disabled = $('replaceText').disabled = $('findAll').disabled = $('findCase').disabled = false;
+  await searchFiles();
+  status(`Replaced ${count} in ${changedFiles} ${changedFiles === 1 ? 'file' : 'files'}.${note}${skipped.length ? ` Not changed: ${skipped.join(', ')}` : ''}`);
+}
+
 function replaceAll() {
-  const query = $('findText').value;
+  if ($('findAll').checked) return replaceEverywhere();
   const count = matchCount();
-  if (!file || !query || !count) return;
-  if (!confirm(`Replace ${count} matches in ${file.name}?`)) return;
-  file.text = file.text.split(query).join($('replaceText').value);
+  if (!count) return;
+  if (!confirm(`Replace ${count} ${count === 1 ? 'match' : 'matches'} in ${file.name}?`)) return;
+  file.text = file.text.replace(findPattern(), () => $('replaceText').value);
   changed();
   render();
   searchFiles();
-  status(`Replaced ${count} matches. Unsaved changes.`);
+  status(`Replaced ${count} ${count === 1 ? 'match' : 'matches'}. Unsaved changes.`);
 }
 
 async function listFiles() {
   status('Scanning...');
-  files = (await scan(folder)).found.sort((a, b) =>
-    a.handle.name.localeCompare(b.handle.name) || a.path.localeCompare(b.path));
-  selected = -1;
+  const { found, sounds, programs: games } = await scan(folder);
+  voices = sounds;
+  programs = games;
+  files = found.sort((a, b) => a.handle.name.localeCompare(b.handle.name) || a.path.localeCompare(b.path));
+  updateVoice();
+  GameFolder.suggestKind($('createKind'), files);
+  selected = files.findIndex(item => item.path === file?.path);
   showFileOptions();
+  showDraft();
   status(`${files.length} dialogue files found`);
 }
 
+const isSame = (a, b) => a.length === b.length && a.every((byte, i) => byte === b[i]);
+
 async function openSelected(requestedIndex) {
   if (typeof requestedIndex !== 'number' && $('files').value === '') return false;
-  const index = typeof requestedIndex === 'number' ? requestedIndex : Number($('files').value);
+  // A file that cannot be opened leaves the open one as it is. Only the last file that was chosen is opened.
+  const index = typeof requestedIndex === 'number' ? requestedIndex : Number($('files').value), mine = ++opening, name = files[index].handle.name;
   if (!canLeave()) {
     $('files').value = String(selected);
     return false;
@@ -498,37 +756,29 @@ async function openSelected(requestedIndex) {
     const { handle } = files[index];
     const source = await handle.getFile();
     const bytes = new Uint8Array(await source.arrayBuffer());
-    const parsed = parseFile(handle.name, bytes);
-    file = parsed;
-    if (parsed.ext !== 'txt') {
-      const rebuilt = encodeFile();
-      if (rebuilt.length !== bytes.length || rebuilt.some((b, i) => b !== bytes[i])) {
-        file = null;
-        throw new Error("This file can't be edited without changing its structure.");
-      }
-    }
+    if (mine !== opening) return false;
+    const parsed = parseFile(handle.name, bytes), differs = !isSame(encodeFile(parsed), bytes);
+    if (differs && parsed.ext !== 'txt') throw new Error("This file can't be edited without changing its structure.");
+    parsed.time = source.lastModified;
     parsed.handle = handle;
     parsed.path = files[index].path;
     selected = index;
     $('files').value = String(index);
     show(parsed, false);
-    status('Opened');
+    findColours();
+    status(differs ? 'Opened. This file mixes different line endings. Saving makes them all the same.' : 'Opened');
     return true;
   } catch (error) {
-    file = null;
-    dirty = false;
-    selected = -1;
-    $('files').selectedIndex = -1;
-    $('filename').textContent = '';
-    render();
-    status(error.message);
+    if (mine !== opening) return false;
+    $('files').value = String(selected);
+    status(`${name} could not be opened. ${error.message}`);
     return false;
   }
 }
 
 function createFile(type) {
   if (!canLeave()) return;
-  const scene = prompt('File name (without extension):', 'newscene')?.trim();
+  const scene = GameFolder.askName('File name (without extension):', 'newscene');
   if (!scene) return;
   const header = [...COLUMNS, 'Stage Directions'].join('\t');
   const row = [scene, 'a', 'a', 'a', 'Speaker', 'New line', '0', '0', '0', '0'];
@@ -542,13 +792,13 @@ function createFile(type) {
   };
   selected = -1;
   $('files').selectedIndex = -1;
-  show({ name: `${scene}.${type}`, ext: type, text: templates[type], crlf: type === 'txt', bom: false, ansi: false }, true);
+  show({ name: `${scene}.${type}`, ext: type, text: templates[type], crlf: type === 'txt', bom: false, ansi: type === 'txt' }, true);
   status('New file. Use Save to add it to your mod folder.');
 }
 
 function duplicateFile() {
   if (!file) return;
-  const name = prompt('File name without extension:', file.name.replace(/\.[^.]+$/, '') + '_copy')?.trim();
+  const name = GameFolder.askName('File name (without extension):', file.name.replace(/\.[^.]+$/, '') + '_copy');
   if (!name) return;
   const copy = { name: `${name}.${file.ext}`, ext: file.ext, text: file.text,
     crlf: file.crlf, bom: file.bom, ansi: file.ansi };
@@ -593,7 +843,7 @@ async function fileExists(dir, name) {
 }
 
 async function saveFile() {
-  if (!file) return;
+  if (!file || $('save').disabled) return;
   const current = file;
   $('save').disabled = true;
   try {
@@ -601,10 +851,11 @@ async function saveFile() {
     const bytes = encodeFile();
     const text = current.text;
     let { handle, path } = current;
+    if (!await GameFolder.mayReplace(current)) return status('Not saved');
     if (!handle) {
       const target = await findNewFileFolder();
       path = target.path + current.name;
-      if (await fileExists(target.handle, current.name) && !confirm(`Replace the existing ${current.name}?`)) return;
+      if (await fileExists(target.handle, current.name) && !confirm(`Replace the existing ${path}?`)) return status('Not saved');
       handle = await target.handle.getFileHandle(current.name, { create: true });
     }
     const writable = await handle.createWritable();
@@ -613,6 +864,7 @@ async function saveFile() {
     const isNew = !current.handle;
     current.handle = handle;
     current.path = path;
+    current.time = await GameFolder.changedAt(handle);
     if (file === current) {
       savedText = text;
       dirty = current.text !== text;
@@ -627,6 +879,7 @@ async function saveFile() {
     status(`Save failed: ${error.message}`);
   } finally {
     $('save').disabled = !file;
+    updateHistory();
   }
 }
 
@@ -651,6 +904,7 @@ async function reconnect() {
   try {
     if (await GameFolder.reconnect(folder)) {
       await listFiles();
+      await GameFolder.openLinked(files, openSelected);
       return;
     }
     status('Access was not allowed. Click anywhere to try again.');
@@ -661,6 +915,7 @@ async function reconnect() {
 }
 
 async function init() {
+  try { $('simple').checked = Boolean(JSON.parse(localStorage.getItem('dialogueEditor'))?.simple); } catch { /* As above. */ }
   render();
   try {
     const saved = await GameFolder.get();
@@ -669,6 +924,7 @@ async function init() {
       status('Choose a mod folder on the main page first.');
     } else if (saved.granted) {
       await listFiles();
+      await GameFolder.openLinked(files, openSelected);
     } else {
       status(`Click anywhere to allow access to "${folder.name}".`);
       document.addEventListener('click', reconnect, { once: true });
@@ -682,7 +938,9 @@ $('fileFilter').addEventListener('input', showFileOptions);
 $('find').addEventListener('click', openFind);
 $('findText').addEventListener('input', searchFiles);
 $('findAll').addEventListener('change', searchFiles);
-$('findClose').addEventListener('click', () => $('findDialog').close());
+$('findCase').addEventListener('change', searchFiles);
+$('findClose').addEventListener('click', () => { if (!replacing) $('findDialog').close(); });
+$('findDialog').addEventListener('cancel', event => { if (replacing) event.preventDefault(); });
 $('findDialog').addEventListener('close', () => { searchVersion++; });
 $('findNext').addEventListener('click', findNext);
 $('replaceAll').addEventListener('click', replaceAll);
@@ -690,28 +948,44 @@ $('undo').addEventListener('click', () => stepHistory(false));
 $('redo').addEventListener('click', () => stepHistory(true));
 $('duplicate').addEventListener('click', duplicateFile);
 $('refresh').addEventListener('click', refreshFiles);
+$('reload').addEventListener('click', () => {
+  const index = files.findIndex(({ path }) => path === file.path);
+  if (index >= 0) openSelected(index);
+  else status('This file is no longer in the mod folder. Click Refresh to update the list.');
+});
+$('restore').addEventListener('click', restoreDraft);
 $('files').addEventListener('change', openSelected);
-$('simple').addEventListener('change', render);
+$('simple').addEventListener('change', () => {
+  try { localStorage.setItem('dialogueEditor', JSON.stringify({ simple: $('simple').checked })); } catch { /* The browser does not keep settings. */ }
+  render();
+});
 $('save').addEventListener('click', saveFile);
 $('export').addEventListener('click', exportFile);
+$('playVoice').addEventListener('click', playVoice);
+$('openVoice').addEventListener('click', () => {
+  const item = voices.get(voiceNames().get(currentLine));
+  if (item) window.open(`AudioEditor.html${GameFolder.linkTo(item.path)}`);
+});
+['click', 'keyup', 'input'].forEach(type => $('editor').addEventListener(type, () => {
+  const editor = $('editor');
+  chooseLine(editor.value.slice(0, editor.selectionStart).split('\n').length - 1);
+}));
 $('editor').addEventListener('input', () => {
   if (!file) return;
   file.text = $('editor').value;
-  changed();
+  changed(true);
 });
 document.addEventListener('keydown', event => {
-  if (!(event.ctrlKey || event.metaKey)) return;
+  if (!(event.ctrlKey || event.metaKey) || replacing) return;
   const key = event.key.toLowerCase();
   if (key === 'f') { event.preventDefault(); openFind(); }
   else if (key === 's') { event.preventDefault(); saveFile(); }
-  else if (!$('findDialog').open && (key === 'z' || key === 'y')) {
+  else if (!$('findDialog').open && (key === 'z' || key === 'y') && event.target !== $('fileFilter')) {
     event.preventDefault();
     stepHistory(key === 'y' || event.shiftKey);
   }
 });
-document.querySelectorAll('[data-new]').forEach(button => {
-  button.addEventListener('click', () => createFile(button.dataset.new));
-});
+$('create').addEventListener('click', () => createFile($('createKind').value));
 window.addEventListener('beforeunload', event => {
   if (dirty) event.preventDefault();
 });

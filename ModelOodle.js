@@ -113,6 +113,14 @@ const ModelOodle = (() => {
       this.values = new Uint16Array(unique + 2);
       this.counts[0] = this.total = 3;
       this.used = 0;
+      // The sum of every 16 counts, so that finding a value does not have to pass them all.
+      this.sums = new Uint32Array((unique + 17) >> 4);
+      this.sum();
+    }
+
+    sum() {
+      this.sums.fill(0);
+      for (let i = 0; i <= this.used; i++) this.sums[i >> 4] += this.counts[i];
     }
 
     read(coder, range) {
@@ -123,20 +131,26 @@ const ModelOodle = (() => {
           this.counts[0] = 2;
           this.total += 2;
         }
+        this.sum();
       }
-      const target = coder.peek(this.total), { counts } = this;
-      let index = 0, start = 0;
+      const target = coder.peek(this.total), { counts, sums } = this, last = this.used >> 4;
+      let index = 0, start = 0, group = 0;
+      while (group < last && target >= start + sums[group]) start += sums[group++];
+      index = group << 4;
       while (index < this.used && target >= start + counts[index]) start += counts[index++];
       coder.take(start, counts[index], this.total);
       counts[index]++;
+      sums[index >> 4]++;
       this.total++;
       if (index) return this.values[index];
       this.used++;
       if (this.used > this.unique) throw new Error('The compressed data in this file is damaged.');
       counts[this.used] += 2;
+      sums[this.used >> 4] += 2;
       this.total += 2;
       if (this.used === this.unique) {
         this.total -= counts[0];
+        sums[0] -= counts[0];
         counts[0] = 0;
       }
       return this.values[this.used] = typeof range === 'function' ? range() : coder.value(range);
@@ -303,5 +317,5 @@ const ModelOodle = (() => {
     return out;
   }
 
-  return { version: 50, unpack, BitCoder, CountModel, RangeCoder, RangeModel };
+  return { version: 56, unpack, BitCoder, CountModel, RangeCoder, RangeModel };
 })();
